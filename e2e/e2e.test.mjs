@@ -1,0 +1,85 @@
+// End-to-end: a real MQTT broker (aedes), the real agent process, a fake
+// calendar helper and the real status line hook. No keyboard.
+import { test } from 'node:test'
+import assert from 'node:assert/strict'
+import { createServer } from 'node:net'
+import { spawn, execFileSync } from 'node:child_process'
+import { mkdtempSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join, dirname } from 'node:path'
+import { fileURLToPath } from 'node:url'
+import { once } from 'node:events'
+import aedes from 'aedes'
+import mqtt from 'mqtt'
+
+const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..')
+const TOPIC = 's14clock/TEST01'
+
+const waitFor = (messages, predicate, ms = 15000) =>
+  new Promise((resolve, reject) => {
+    const started = Date.now()
+    const check = () => {
+      const hit = messages.find(predicate)
+      if (hit) resolve(hit)
+      else if (Date.now() - started > ms) reject(new Error(`timeout; got ${JSON.stringify(messages)}`))
+      else setTimeout(check, 50)
+    }
+    check()
+  })
+
+test('agent sends countdown, honors dismissal, then shows the quota bar', async (t) => {
+  const broker = aedes.createBroker()
+  const server = createServer(broker.handle)
+  server.listen(0)
+  await once(server, 'listening')
+  const url = `mqtt://127.0.0.1:${server.address().port}`
+
+  const dir = mkdtempSync(join(tmpdir(), 'desk-agent-'))
+  const limitsFile = join(dir, 'limits.json')
+  const configFile = join(dir, 'config.json')
+  writeFileSync(configFile, JSON.stringify({
+    tickSeconds: 0.2,
+    mqtt: { url },
+    s14clock: { topic: TOPIC },
+    keyboard: { enabled: false },
+    quota: { file: limitsFile, showSeconds: 20, everyMinutes: 10 },
+    calendar: { helper: join(ROOT, 'e2e', 'fake-calendar.mjs'), pollSeconds: 1 },
+  }))
+  const fakeStart = new Date(Date.now() + 12 * 60000 - 5000).toISOString()
+  const env = { ...process.env, DESK_AGENT_CONFIG: configFile, FAKE_START: fakeStart }
+
+  // The status line hook saves the limits and prints a line.
+  const line = execFileSync(join(ROOT, 'bin', 'statusline.mjs'), {
+    env,
+    input: JSON.stringify({ model: { display_name: 'Opus' }, rate_limits: { five_hour: { used_percentage: 83.33 }, seven_day: { used_percentage: 50 } } }),
+    encoding: 'utf8',
+  })
+  assert.equal(line, 'Opus | 5h 17% left · 7d 50% left\n')
+
+  const watcher = await mqtt.connectAsync(url)
+  const messages = []
+  watcher.on('message', (topic, payload) => messages.push({ topic, payload: payload.toString() }))
+  await watcher.subscribeAsync(`${TOPIC}/#`)
+
+  const agent = spawn(process.execPath, [join(ROOT, 'bin', 'desk-agent.mjs')], { env, stdio: ['ignore', 'ignore', 'pipe'] })
+  let stderr = ''
+  agent.stderr.on('data', (d) => { stderr += d })
+  t.after(async () => {
+    agent.kill()
+    await watcher.endAsync()
+    server.close()
+    broker.close()
+  })
+
+  const show = await waitFor(messages, (m) => m.topic === `${TOPIC}/show`)
+  assert.deepEqual(JSON.parse(show.payload), { text: 'STANDUP R IN 12M', duration: 0 }, stderr)
+
+  // The clock reports ON, then you press the button: OFF. Wait past the grace time.
+  await watcher.publishAsync(`${TOPIC}/override`, 'ON')
+  await new Promise((r) => setTimeout(r, 5200))
+  await watcher.publishAsync(`${TOPIC}/override`, 'OFF')
+
+  const quota = await waitFor(messages, (m) => m.topic === `${TOPIC}/quota`)
+  assert.deepEqual(JSON.parse(quota.payload), { five_hour: 16.67, weekly: 50, duration: 20 })
+  assert.equal(messages.filter((m) => m.topic === `${TOPIC}/show`).length, 1, 'no new countdown after dismissal')
+})

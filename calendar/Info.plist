@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+  <key>CFBundleIdentifier</key><string>com.philihp.desk-agent-calendar</string>
+  <key>CFBundleName</key><string>desk-agent-calendar</string>
+  <key>CFBundleVersion</key><string>1</string>
+  <key>NSCalendarsUsageDescription</key><string>desk-agent shows a countdown on the S14Clock before your next event.</string>
+  <key>NSCalendarsFullAccessUsageDescription</key><string>desk-agent shows a countdown on the S14Clock before your next event.</string>
+</dict>
+</plist>

@@ -1,0 +1,85 @@
+#!/usr/bin/env node
+// desk-agent: the one program that runs on the desktop.
+//   - keyboard: sends the time to the GMMK Pro over Raw HID
+//   - s14clock: sends the Claude quota bar and calendar countdowns over MQTT
+// All decisions are in src/planner.mjs. This file only does the I/O and timing.
+
+import { homedir } from 'node:os'
+import { loadConfig, mqttPassword } from '../src/config.mjs'
+import { syncKeyboards } from '../src/keyboard/sync.mjs'
+import { readLimits } from '../src/quota/store.mjs'
+import { fetchEvents } from '../src/calendar/eventkit.mjs'
+import { connectClock } from '../src/s14clock/client.mjs'
+import { decide, initialState, onOverride, onReconnect } from '../src/planner.mjs'
+
+const log = (message) => console.error(`${new Date().toISOString()} ${message}`)
+
+const config = loadConfig(process.env, homedir())
+
+const startKeyboard = async () => {
+  if (!config.keyboard.enabled) return
+  const { default: HID } = await import('node-hid')
+  const sync = syncKeyboards(HID, log)
+  const run = () => sync(new Date())
+  run()
+  setInterval(run, config.keyboard.syncSeconds * 1000)
+  log('keyboard: clock sync on')
+}
+
+const startClock = () => {
+  if (!config.s14clock.enabled) return
+  if (!config.s14clock.topic) {
+    log('s14clock: off, because s14clock.topic is not set in the config file')
+    return
+  }
+
+  // The only mutable values. Each one changes in one place.
+  let state = initialState
+  let events = []
+  let calendarAt = 0
+
+  const clock = connectClock({
+    url: config.mqtt.url,
+    username: config.mqtt.username,
+    password: mqttPassword(config.mqtt),
+    topic: config.s14clock.topic,
+    log,
+    onConnect: () => { state = onReconnect(state) },
+    onOverride: (isOn) => { state = onOverride(state, isOn, Date.now()) },
+  })
+
+  const refreshCalendar = async (nowMs) => {
+    if (!config.calendar.enabled || nowMs - calendarAt < config.calendar.pollSeconds * 1000) return
+    calendarAt = nowMs
+    try {
+      events = await fetchEvents(config.calendar)
+    } catch (error) {
+      log(`calendar: ${error.message}`)
+    }
+  }
+
+  const tick = async () => {
+    const nowMs = Date.now()
+    await refreshCalendar(nowMs)
+    if (!clock.isConnected()) return
+    const result = decide(state, {
+      nowMs,
+      events,
+      limits: readLimits(config.quota.file),
+      calendar: config.calendar,
+      quota: config.quota,
+    })
+    state = result.state
+    result.actions.forEach((action) => {
+      log(`s14clock: ${JSON.stringify(action)}`)
+      clock.send(action)
+    })
+  }
+
+  const loop = () => tick().catch((error) => log(`tick: ${error.message}`)).finally(() => setTimeout(loop, config.tickSeconds * 1000))
+  loop()
+  log(`s14clock: ${config.s14clock.topic} via ${config.mqtt.url}`)
+}
+
+await startKeyboard().catch((error) => log(`keyboard: ${error.message}`))
+startClock()

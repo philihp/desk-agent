@@ -1,0 +1,11 @@
+{
+  "mqtt": {
+    "url": "mqtt://homeassistant.local:1883",
+    "username": "desk-agent",
+    "passwordCommand": "security find-generic-password -s desk-agent-mqtt -w"
+  },
+  "s14clock": { "topic": "s14clock/A1B2C3" },
+  "keyboard": { "enabled": true, "syncSeconds": 15 },
+  "quota": { "enabled": true, "showSeconds": 20, "everyMinutes": 10 },
+  "calendar": { "enabled": true, "warnMinutes": 30, "pollSeconds": 60, "calendars": [] }
+}

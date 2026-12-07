@@ -1,0 +1,26 @@
+{
+  "name": "desk-agent",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Desktop agent: sends the time to the GMMK Pro keyboard, and the Claude quota bar and calendar countdowns to the S14Clock over MQTT.",
+  "type": "module",
+  "bin": {
+    "desk-agent": "./bin/desk-agent.mjs",
+    "desk-agent-statusline": "./bin/statusline.mjs"
+  },
+  "scripts": {
+    "start": "node bin/desk-agent.mjs",
+    "test": "node --test"
+  },
+  "engines": {
+    "node": ">=20"
+  },
+  "dependencies": {
+    "mqtt": "^5.17.0",
+    "node-hid": "^3.4.0",
+    "ramda": "^0.30.1"
+  },
+  "devDependencies": {
+    "aedes": "^0.51.3"
+  }
+}
