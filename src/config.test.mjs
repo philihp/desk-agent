@@ -5,7 +5,7 @@ import { resolveConfig, configPath, expandHome } from './config.mjs'
 test('defaults with ~ expanded', () => {
   const c = resolveConfig({}, {}, '/Users/p')
   assert.equal(c.quota.file, '/Users/p/.local/state/desk-agent/limits.json')
-  assert.equal(c.calendar.helper, '/Users/p/.local/bin/desk-agent-calendar')
+  assert.equal(c.calendar.eventsFile, '/Users/p/.local/state/desk-agent/events.json')
   assert.equal(c.calendar.warnMinutes, 30)
   assert.equal(c.s14clock.topic, undefined)
 })

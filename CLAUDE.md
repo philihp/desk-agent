@@ -13,14 +13,14 @@ The one desktop program on the owner's Mac. It replaced `host/` in `gmmk-philihp
 
 - `src/planner.mjs` is pure: `decide(state, inputs) -> { state, actions }`, `onOverride`, `onMessage`, `onReconnect`. Put every new display rule here and test it in `planner.test.mjs`.
 - `bin/desk-agent.mjs` holds the only mutable values (`state`, `events`, `calendarAt`). Keep it thin.
-- I/O modules: `keyboard/sync.mjs`, `s14clock/client.mjs`, `calendar/eventkit.mjs`, `quota/store.mjs`, `config.mjs` (`loadConfig`, `mqttPassword`).
+- I/O modules: `keyboard/sync.mjs`, `s14clock/client.mjs`, `calendar/events-file.mjs`, `quota/store.mjs`, `config.mjs` (`loadConfig`, `mqttPassword`).
 - The agent sends nothing while MQTT is offline. After a connect it sends the current screen again.
 
 ## Decisions and their reasons
 
 - Quota source: the Claude Code status line JSON (`rate_limits.five_hour/seven_day`, documented). We do not use the undocumented usage API with the Keychain token.
 - Values on the clock are percent **used** (owner changed this from remaining: "a tachometer"). After `resets_at`, a half is 0 %.
-- Calendar: macOS Calendar through a Swift EventKit helper, chosen by the owner. The helper has an embedded Info.plist for the privacy text, and an ad-hoc signature.
+- Calendar: macOS Calendar through DeskAgentCalendar.app, a Swift EventKit agent app (LSUIElement), chosen by the owner. It runs as its own LaunchAgent in `--watch` mode and writes `events.json` each minute; desk-agent filters by `calendar.calendars` in JS. Reason: a helper that node starts gets node's calendar access (TCC attributes it to the responsible process), and that was denied; an app bundle owns its own access.
 - Quota bar (owner's request, 2026-12-10): the bar shows while the quota changed in the last 5 minutes (`quota.activeMinutes`). It has priority over the time, but not over a message. The agent knows about a message from `<base>/message`: the firmware publishes the text there, and an empty text during the bar or the time. `<base>/override` is ON for the bar too, so it cannot tell the two apart.
 - The bar is sent with `duration` = the time that remains of the 5 minutes. The clock ends the bar by itself. The agent never sends `clear` for the bar, so it cannot remove a message of another program.
 - Countdown: starts at ≤ 30 minutes (owner's request), changes each minute (`IN 12M`), ends at the start time. Text: upper case ASCII, no `~` or `%` (token characters on the clock), at most 24 characters.
@@ -29,7 +29,7 @@ The one desktop program on the owner's Mac. It replaced `host/` in `gmmk-philihp
 
 ## Not tested yet
 
-- The Swift helper: written without a Mac compiler. Check `calendar/build.sh` and the TCC prompt on the Mac. Risk: a helper that the LaunchAgent starts can get a different TCC decision than the same helper started from Terminal.
+- DeskAgentCalendar.app: the TCC prompt through `open ... --args --request-access`, and access when launchd starts it. One-shot mode and `--list-calendars` worked on the Mac (run from Terminal).
 - node-hid and the keyboard on this code path (the code is the same as the old host program).
 
 ## Owner preferences

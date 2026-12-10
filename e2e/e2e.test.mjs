@@ -1,5 +1,5 @@
 // End-to-end: a real MQTT broker (aedes), the real agent process, a fake
-// calendar helper and the real status line hook. No keyboard.
+// calendar events file and the real status line hook. No keyboard.
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { createServer } from 'node:net'
@@ -42,18 +42,28 @@ test('agent sends countdown, honors dismissal, then shows the quota bar after a 
   const dir = mkdtempSync(join(tmpdir(), 'desk-agent-'))
   const limitsFile = join(dir, 'limits.json')
   const configFile = join(dir, 'config.json')
+  const eventsFile = join(dir, 'events.json')
   writeFileSync(configFile, JSON.stringify({
     tickSeconds: 0.2,
     mqtt: { url },
     s14clock: { topic: TOPIC },
     keyboard: { enabled: false },
     quota: { file: limitsFile, activeMinutes: 5 },
-    calendar: { helper: join(ROOT, 'e2e', 'fake-calendar.mjs'), pollSeconds: 1 },
+    calendar: { eventsFile, pollSeconds: 1, calendars: ['Work'] },
   }))
+  // What DeskAgentCalendar writes: one event in a named calendar, one in another.
   const fakeStart = new Date(Date.now() + 12 * 60000 - 5000).toISOString()
+  const soon = new Date(Date.now() + 5 * 60000).toISOString()
+  writeFileSync(eventsFile, JSON.stringify({
+    updatedAt: new Date().toISOString(),
+    events: [
+      { id: 'e1', title: 'Standup ~R', start: fakeStart, end: fakeStart, allDay: false, calendar: 'Work', status: 'accepted' },
+      { id: 'e2', title: 'Not mine', start: soon, end: soon, allDay: false, calendar: 'Sparqkids', status: 'none' },
+    ],
+  }))
   // DESK_AGENT_STATUSLINE_NEXT can be set on the machine that runs the test. Remove it.
   const { DESK_AGENT_STATUSLINE_NEXT: _next, ...cleanEnv } = process.env
-  const env = { ...cleanEnv, DESK_AGENT_CONFIG: configFile, FAKE_START: fakeStart }
+  const env = { ...cleanEnv, DESK_AGENT_CONFIG: configFile }
 
   // The status line hook saves the limits and prints a line.
   const statusline = (fiveHourUsed) =>

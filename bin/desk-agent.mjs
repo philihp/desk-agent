@@ -8,7 +8,7 @@ import { homedir } from 'node:os'
 import { loadConfig, mqttPassword } from '../src/config.mjs'
 import { syncKeyboards } from '../src/keyboard/sync.mjs'
 import { readLimits } from '../src/quota/store.mjs'
-import { fetchEvents } from '../src/calendar/eventkit.mjs'
+import { readEventsFile } from '../src/calendar/events-file.mjs'
 import { connectClock } from '../src/s14clock/client.mjs'
 import { decide, initialState, onMessage, onOverride, onReconnect } from '../src/planner.mjs'
 
@@ -56,6 +56,7 @@ const startClock = () => {
   let state = initialState
   let events = []
   let calendarAt = 0
+  let calendarError
 
   const clock = connectClock({
     url: config.mqtt.url,
@@ -68,19 +69,20 @@ const startClock = () => {
     onMessage: (text) => { state = onMessage(state, text) },
   })
 
-  const refreshCalendar = async (nowMs) => {
+  // The DeskAgentCalendar app writes the events file each minute (see
+  // calendar/build.sh and launchd/install.sh). Log an error once, when it changes.
+  const refreshCalendar = (nowMs) => {
     if (!config.calendar.enabled || nowMs - calendarAt < config.calendar.pollSeconds * 1000) return
     calendarAt = nowMs
-    try {
-      events = await fetchEvents(config.calendar)
-    } catch (error) {
-      log(`calendar: ${error.message}`)
-    }
+    const result = readEventsFile(config.calendar.eventsFile, nowMs)
+    events = result.events
+    if (result.error !== calendarError) log(result.error ? `calendar: ${result.error}` : 'calendar: events file OK')
+    calendarError = result.error
   }
 
   const tick = async () => {
     const nowMs = Date.now()
-    await refreshCalendar(nowMs)
+    refreshCalendar(nowMs)
     if (!clock.isConnected()) return
     const result = decide(state, {
       nowMs,

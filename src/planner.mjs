@@ -90,7 +90,7 @@ const quotaStep = (config, nowMs) => ({ state, actions }) => {
 // inputs: { nowMs, events, limits, calendar: { enabled, warnMinutes }, quota: { enabled, activeMinutes } }
 export const decide = (before, inputs) => {
   const state = trackQuota({ ...inputs.quota, limits: inputs.limits }, inputs.nowMs)(before)
-  const warning = inputs.calendar.enabled ? warningFor(inputs.calendar.warnMinutes)(inputs.events, inputs.nowMs) : undefined
+  const warning = inputs.calendar.enabled ? warningFor(inputs.calendar.warnMinutes, inputs.calendar.calendars)(inputs.events, inputs.nowMs) : undefined
   const active = warning && !includes(warning.key, state.dismissed)
   if (active) return calendarStep(inputs.nowMs)(state, warning)
   const afterCalendar = endCalendar(state)

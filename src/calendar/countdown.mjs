@@ -5,7 +5,7 @@
 // start and end are ISO 8601 strings. status is the user's answer:
 // "accepted", "declined", "tentative", "pending", "none" or "other".
 
-import { pipe, filter, sortBy, head, toUpper, replace, trim, reject, propEq, either } from 'ramda'
+import { pipe, filter, sortBy, head, toUpper, replace, trim, reject, propEq, either, isEmpty, includes } from 'ramda'
 
 export const DISPLAY_WIDTH = 24
 
@@ -28,8 +28,13 @@ export const minutesUntil = (startMs, nowMs) => Math.ceil((startMs - nowMs) / 60
 const startMs = (event) => Date.parse(event.start)
 
 // The next event that starts in (0, warnMinutes] minutes, or undefined.
-export const nextWarning = (warnMinutes) => (events, nowMs) =>
+// Keep only events from the named calendars. No names = all calendars.
+export const inCalendars = (calendars) => (event) =>
+  isEmpty(calendars ?? []) || includes(event.calendar, calendars)
+
+export const nextWarning = (warnMinutes, calendars = []) => (events, nowMs) =>
   pipe(
+    filter(inCalendars(calendars)),
     reject(either(propEq(true, 'allDay'), propEq('declined', 'status'))),
     filter((event) => Number.isFinite(startMs(event))),
     filter((event) => startMs(event) > nowMs && startMs(event) - nowMs <= warnMinutes * 60000),
@@ -45,8 +50,8 @@ export const countdownText = (title, minutes, width = DISPLAY_WIDTH) => {
   return name ? `${name} ${suffix}` : `EVENT ${suffix}`
 }
 
-export const warningFor = (warnMinutes) => (events, nowMs) => {
-  const event = nextWarning(warnMinutes)(events, nowMs)
+export const warningFor = (warnMinutes, calendars = []) => (events, nowMs) => {
+  const event = nextWarning(warnMinutes, calendars)(events, nowMs)
   return event
     ? { key: eventKey(event), text: countdownText(event.title, minutesUntil(startMs(event), nowMs)) }
     : undefined

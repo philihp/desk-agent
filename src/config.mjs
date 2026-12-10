@@ -18,7 +18,7 @@ export const DEFAULTS = Object.freeze({
     enabled: true,
     warnMinutes: 30,
     pollSeconds: 60,
-    helper: '~/.local/bin/desk-agent-calendar',
+    eventsFile: '~/.local/state/desk-agent/events.json',
     calendars: [],
   },
 })
@@ -30,7 +30,7 @@ export const resolveConfig = (fileJson, env, home) =>
   evolve(
     {
       quota: { file: expandHome(home) },
-      calendar: { helper: expandHome(home) },
+      calendar: { eventsFile: expandHome(home) },
     },
     mergeDeepRight(DEFAULTS, {
       ...fileJson,

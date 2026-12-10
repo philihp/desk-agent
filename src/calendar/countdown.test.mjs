@@ -45,3 +45,11 @@ test('warningFor gives a key per occurrence and the text', () => {
   const w = warningFor(30)([event('Standup', 12)], NOW)
   assert.deepEqual(w, { key: `Standup@${at(12)}`, text: 'STANDUP IN 12M' })
 })
+
+test('nextWarning keeps only the named calendars; no names keeps all', () => {
+  const work = event('Standup', 10, { calendar: 'Work' })
+  const kids = event('Story time', 5, { calendar: 'Sparqkids' })
+  assert.equal(nextWarning(30, ['Work'])([work, kids], NOW).title, 'Standup')
+  assert.equal(nextWarning(30, [])([work, kids], NOW).title, 'Story time')
+  assert.equal(nextWarning(30, ['Nope'])([work, kids], NOW), undefined)
+})

@@ -33,15 +33,16 @@ You can change the times in the configuration file.
    npm install
    ```
 
-2. Build the calendar helper. Then run it one time from Terminal, and allow calendar access when macOS asks:
+2. Build the calendar app, `DeskAgentCalendar.app`. It is a small agent app with no window and no Dock icon. Then open it one time, and allow calendar access when macOS asks:
 
    ```sh
    calendar/build.sh
-   ~/.local/bin/desk-agent-calendar --request-access
-   ~/.local/bin/desk-agent-calendar 120
+   open ~/Applications/DeskAgentCalendar.app --args --request-access
    ```
 
-   The last command prints your events for the next 2 hours as JSON.
+   macOS keeps the access for the app itself. You can see it in System Settings > Privacy & Security > Calendars. The LaunchAgent (step 6) runs the app in watch mode. Each minute, it writes the events of the next 3 hours from all calendars to `~/.local/state/desk-agent/events.json`. desk-agent reads that file and keeps only the calendars in `calendar.calendars`.
+
+   To see the calendar names for the config: `~/.local/bin/desk-agent-calendar --list-calendars`.
 
 3. Put the MQTT password in the Keychain:
 
@@ -97,9 +98,9 @@ Claude Code runs the status line command each time its screen changes. It gives 
 | `quota.file` | `~/.local/state/desk-agent/limits.json` | File from the status line hook |
 | `calendar.enabled` | `true` | Countdown on or off |
 | `calendar.warnMinutes` | `30` | Start the countdown this many minutes before an event |
-| `calendar.pollSeconds` | `60` | Time between calendar reads |
+| `calendar.pollSeconds` | `60` | Time between reads of the events file |
 | `calendar.calendars` | `[]` | Calendar names to use. Empty = all calendars. `~/.local/bin/desk-agent-calendar --list-calendars` prints the names. |
-| `calendar.helper` | `~/.local/bin/desk-agent-calendar` | Path of the calendar helper |
+| `calendar.eventsFile` | `~/.local/state/desk-agent/events.json` | File that DeskAgentCalendar writes |
 
 The environment variables `DESK_AGENT_MQTT_URL`, `DESK_AGENT_MQTT_USER`, `DESK_AGENT_MQTT_PASS`, `DESK_AGENT_S14_TOPIC` and `DESK_AGENT_CONFIG` replace the file values.
 
@@ -110,11 +111,11 @@ The environment variables `DESK_AGENT_MQTT_URL`, `DESK_AGENT_MQTT_USER`, `DESK_A
 | `bin/desk-agent.mjs` | The agent. Timers and I/O only. |
 | `bin/statusline.mjs` | Claude Code status line hook |
 | `src/planner.mjs` | All decisions for the S14Clock (pure) |
-| `src/calendar/` | Countdown text (pure) and the helper runner |
+| `src/calendar/` | Countdown text and calendar filter (pure), and the events file reader |
 | `src/quota/` | Usage limit math (pure) and the limits file |
 | `src/s14clock/` | MQTT messages (pure) and the client |
 | `src/keyboard/` | Raw HID time report (pure) and the sync |
-| `calendar/` | Swift EventKit helper, its Info.plist and `build.sh` |
+| `calendar/` | DeskAgentCalendar: Swift EventKit agent app, its Info.plist and `build.sh` |
 | `launchd/install.sh` | LaunchAgent installer |
 | `e2e/` | End-to-end test with a real MQTT broker |
 
@@ -124,4 +125,4 @@ The environment variables `DESK_AGENT_MQTT_URL`, `DESK_AGENT_MQTT_USER`, `DESK_A
 npm test
 ```
 
-The end-to-end test starts an MQTT broker (aedes) and the real agent with a fake calendar helper.
+The end-to-end test starts an MQTT broker (aedes) and the real agent, and writes an events file as DeskAgentCalendar would.
