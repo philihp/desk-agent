@@ -14,6 +14,7 @@ import { readLimits, writeLimits, limitsWrittenMs } from '../src/quota/store.mjs
 import { fetchUsageLimits, shouldAskUsageApi, quotaErrorToShow } from '../src/quota/usage-api.mjs'
 import { mergeLimits } from '../src/quota/limits.mjs'
 import { readEventsFile } from '../src/calendar/events-file.mjs'
+import { readActivity, claudeInUse } from '../src/activity/claude-app.mjs'
 import { connectClock } from '../src/s14clock/client.mjs'
 import { decide, initialState, onMessage, onOverride, onReconnect } from '../src/planner.mjs'
 import { sendAction, sendUsage } from '../src/send/args.mjs'
@@ -93,10 +94,12 @@ const startClock = () => {
   // When the status line has not written the limits for a while (Claude in the
   // desktop app or the web), ask the usage endpoint and write its answer into
   // the same file. Log an error once, when it changes.
-  const refreshQuotaFromApi = async (nowMs) => {
+  const refreshQuotaFromApi = async (nowMs, claudeActive) => {
     const api = config.quota.usageApi
     if (!config.quota.enabled || !api.enabled) return
-    if (!shouldAskUsageApi({ nowMs, limitsWrittenMs: limitsWrittenMs(config.quota.file), lastAskMs: usageApiAt }, api)) return
+    // While you use the Claude app, ask more often, so a new percent shows sooner.
+    const every = claudeActive ? { olderThanSeconds: Math.min(api.olderThanSeconds, api.activeEverySeconds), everySeconds: api.activeEverySeconds } : api
+    if (!shouldAskUsageApi({ nowMs, limitsWrittenMs: limitsWrittenMs(config.quota.file), lastAskMs: usageApiAt }, every)) return
     usageApiAt = nowMs
     const result = await fetchUsageLimits(api, nowMs)
     if (result.limits) writeLimits(config.quota.file, mergeLimits(readLimits(config.quota.file), result.limits))
@@ -105,15 +108,27 @@ const startClock = () => {
     usageApiCode = result.code
   }
 
+  const appInUse = claudeInUse(config.quota.claudeApp)
+  let wasActive = false
+  const readClaudeActive = async () => {
+    if (!config.quota.enabled || !config.quota.claudeApp.enabled) return false
+    const active = appInUse(await readActivity())
+    if (active !== wasActive) log(`claude app: ${active ? 'in use' : 'not in use'}`)
+    wasActive = active
+    return active
+  }
+
   const tick = async () => {
     const nowMs = Date.now()
     refreshCalendar(nowMs)
-    await refreshQuotaFromApi(nowMs)
+    const claudeActive = await readClaudeActive()
+    await refreshQuotaFromApi(nowMs, claudeActive)
     if (!clock.isConnected()) return
     const result = decide(state, {
       nowMs,
       events,
       limits: readLimits(config.quota.file),
+      claudeActive,
       quotaError: quotaErrorToShow(usageApiCode, nowMs, limitsWrittenMs(config.quota.file), config.quota.usageApi.olderThanSeconds),
       calendar: config.calendar,
       quota: config.quota,

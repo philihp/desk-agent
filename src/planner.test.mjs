@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { decide, initialState, onMessage, onOverride, onReconnect, GRACE_MS } from './planner.mjs'
+import { decide, initialState, onMessage, onOverride, onReconnect, GRACE_MS, QUOTA_REFRESH_MS } from './planner.mjs'
 
 const NOW = Date.parse('2026-12-07T12:00:00Z')
 const MIN = 60000
@@ -215,4 +215,51 @@ test('a quota error waits while the gauges show, then shows', () => {
   assert.deepEqual(during.actions, [])
   const after = decide(during.state, inputs({ nowMs: NOW + 7 * MIN, limits: used(60), quotaError: 'Q5' }))
   assert.deepEqual(after.actions, [{ type: 'show', text: 'QUOTA ERR Q5', duration: 60 }])
+})
+
+test('while the Claude app is in use, the gauges show, also for the first value after a start', () => {
+  const first = decide(initialState, inputs({ claudeActive: true }))
+  assert.deepEqual(first.actions, [{ type: 'quota', fiveHour: 50, weekly: 25, duration: 300 }])
+})
+
+test('use of the app moves the end later; the bar is sent again once a minute with the new duration', () => {
+  const steps = [0, 20, 40, 60, 80].map((sec) => inputs({ claudeActive: true, nowMs: NOW + sec * 1000 }))
+  const { log } = run(steps)
+  assert.deepEqual(log[0], [{ type: 'quota', fiveHour: 50, weekly: 25, duration: 300 }])
+  assert.deepEqual(log[1], [])
+  assert.deepEqual(log[2], [])
+  assert.equal(QUOTA_REFRESH_MS, 60000)
+  assert.deepEqual(log[3], [{ type: 'quota', fiveHour: 50, weekly: 25, duration: 300 }])
+  assert.deepEqual(log[4], [])
+})
+
+test('after you stop, the gauges end activeMinutes after the last use', () => {
+  const { log, state } = run([
+    inputs({ claudeActive: true }),
+    inputs({ claudeActive: false, nowMs: NOW + 2 * MIN }),
+  ])
+  assert.deepEqual(log[1], [])
+  assert.equal(state.quotaSentUntil, NOW + 5 * MIN)
+  const later = decide(state, inputs({ claudeActive: false, nowMs: NOW + 6 * MIN }))
+  assert.deepEqual(later.actions, [])
+  assert.equal(later.state.quotaSentUntil, undefined)
+})
+
+test('a bar that you clear stays off while you use the app, until the quota changes', () => {
+  const { state } = run([inputs({ claudeActive: true })])
+  const cleared = onOverride(state, false, NOW + 30000)
+  assert.equal(cleared.quotaCleared, true)
+  const { log } = run([
+    inputs({ claudeActive: true, nowMs: NOW + 2 * MIN }),
+    inputs({ claudeActive: true, nowMs: NOW + 4 * MIN }),
+    inputs({ claudeActive: true, nowMs: NOW + 5 * MIN, limits: used(60) }),
+  ], cleared)
+  assert.deepEqual(log[0], [])
+  assert.deepEqual(log[1], [])
+  assert.deepEqual(log[2], [{ type: 'quota', fiveHour: 60, weekly: 25, duration: 300 }])
+})
+
+test('the natural end of the bar is not a clear', () => {
+  const { state } = run([inputs({ claudeActive: true })])
+  assert.equal(onOverride(state, false, NOW + 5 * MIN).quotaCleared, false)
 })

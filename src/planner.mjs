@@ -8,8 +8,12 @@
 //   2. A message from another program (the Message entity in Home Assistant,
 //      or <base>/show). The agent does not replace it.
 //   3. Quota bar, while the quota changed by at least one bar step in the
-//      last quota.activeMinutes (default 15). Only a countdown or a message
-//      replaces it; a quota error waits until the bar ends. Each change sends the new bar and starts
+//      last quota.activeMinutes, or while you use the Claude desktop app
+//      (in front, with keyboard or mouse input; see activity/claude-app.mjs)
+//      and for quota.activeMinutes after that. Only a countdown or a message
+//      replaces it; a quota error waits until the bar ends. While the end
+//      moves later, the bar is sent again once each QUOTA_REFRESH_MS with
+//      the new duration. Each change sends the new bar and starts
 //      the time again. Then the clock shows the time by itself, because the
 //      bar is sent with the time that remains as its duration.
 //      The first value after a start is not a change.
@@ -32,6 +36,9 @@ export const initialState = Object.freeze({
   quotaKey: undefined,  // bar steps last seen
   quotaChangedAt: undefined, // ms of the last change of the bar steps
   quotaSentKey: undefined, // bar steps on the clock, sent by us
+  quotaActiveAt: undefined, // ms when the Claude app was last in use
+  quotaSentUntil: undefined, // ms when the bar on the clock ends by itself
+  quotaCleared: false,  // you cleared the bar; no refresh until the next change
   messageOn: false,     // the clock reports a message text
   errorCode: undefined, // quota error code last shown on the clock
   errorShownAt: undefined, // ms when it was shown
@@ -42,6 +49,7 @@ export const initialState = Object.freeze({
 // QUOTA_ERROR_REPEAT_MS while it lasts. The countdown has priority.
 export const QUOTA_ERROR_SECONDS = 60
 export const QUOTA_ERROR_REPEAT_MS = 30 * 60000
+export const QUOTA_REFRESH_MS = 60000
 
 const errorStep = (code, nowMs) => ({ state, actions }) =>
   !code
@@ -79,28 +87,43 @@ const endCalendar = (state) =>
     : { state, actions: [] }
 
 // Remember the bar steps and the time of their last change.
-const trackQuota = ({ enabled, limits }, nowMs) => (state) => {
+const trackQuota = ({ enabled, limits }, nowMs, claudeActive) => (state) => {
   const used = quotaUsed(limits, nowMs)
   const key = quotaKey(quotaGauges(limits, nowMs))
   const known = enabled && !all(isNil, [used.fiveHour, used.weekly])
   const changed = known && !isNil(state.quotaKey) && key !== state.quotaKey
   return known
-    ? { ...state, quotaKey: key, quotaChangedAt: changed ? nowMs : state.quotaChangedAt }
+    ? {
+        ...state,
+        quotaKey: key,
+        quotaChangedAt: changed ? nowMs : state.quotaChangedAt,
+        quotaActiveAt: claudeActive ? nowMs : state.quotaActiveAt,
+        quotaCleared: changed ? false : state.quotaCleared,
+      }
     : state
 }
 
-const activeMsLeft = (state, activeMinutes, nowMs) =>
-  isNil(state.quotaChangedAt) ? 0 : state.quotaChangedAt + activeMinutes * 60000 - nowMs
+// Time left of the bar: activeMinutes after the last change or the last use of the app.
+const activeMsLeft = (state, activeMinutes, nowMs) => {
+  const last = Math.max(state.quotaChangedAt ?? -Infinity, state.quotaActiveAt ?? -Infinity)
+  return Number.isFinite(last) ? last + activeMinutes * 60000 - nowMs : 0
+}
 
 const quotaStep = (config, nowMs) => ({ state, actions }) => {
   const leftMs = activeMsLeft(state, config.activeMinutes, nowMs)
   if (leftMs <= 0) {
-    return { state: { ...state, mode: state.mode === 'quota' ? undefined : state.mode, quotaSentKey: undefined }, actions }
+    return {
+      state: { ...state, mode: state.mode === 'quota' ? undefined : state.mode, quotaSentKey: undefined, quotaSentUntil: undefined },
+      actions,
+    }
   }
-  return state.messageOn || state.quotaKey === state.quotaSentKey
+  const endMs = nowMs + leftMs
+  const fresh = state.quotaKey === state.quotaSentKey
+  const longer = !state.quotaCleared && !isNil(state.quotaSentUntil) && endMs - state.quotaSentUntil >= QUOTA_REFRESH_MS
+  return state.messageOn || (fresh && !longer)
     ? { state, actions }
     : {
-        state: { ...state, mode: 'quota', quotaSentKey: state.quotaKey },
+        state: { ...state, mode: 'quota', quotaSentKey: state.quotaKey, quotaSentUntil: endMs },
         actions: [
           ...actions,
           { type: 'quota', ...quotaGauges(config.limits, nowMs), duration: Math.ceil(leftMs / 1000) },
@@ -108,9 +131,9 @@ const quotaStep = (config, nowMs) => ({ state, actions }) => {
       }
 }
 
-// inputs: { nowMs, events, limits, quotaError?, calendar: { enabled, warnMinutes }, quota: { enabled, activeMinutes } }
+// inputs: { nowMs, events, limits, quotaError?, claudeActive?, calendar: { enabled, warnMinutes }, quota: { enabled, activeMinutes } }
 export const decide = (before, inputs) => {
-  const state = trackQuota({ ...inputs.quota, limits: inputs.limits }, inputs.nowMs)(before)
+  const state = trackQuota({ ...inputs.quota, limits: inputs.limits }, inputs.nowMs, inputs.claudeActive)(before)
   const warning = inputs.calendar.enabled ? warningFor(inputs.calendar.warnMinutes, inputs.calendar.calendars)(inputs.events, inputs.nowMs) : undefined
   const active = warning && !includes(warning.key, state.dismissed)
   if (active) return calendarStep(inputs.nowMs, inputs.calendar.transition)(state, warning)
@@ -140,8 +163,15 @@ export const onMessage = (state, text) =>
 // quota bar that was still on its way, so it does not count.
 export const GRACE_MS = 5000
 
+// OFF while our bar still had time left means that you cleared the bar:
+// it stays off until the quota changes, even while you use the app.
+const clearedBar = (state, nowMs) =>
+  state.mode === 'quota' && !isNil(state.quotaSentUntil) && nowMs < state.quotaSentUntil - GRACE_MS
+
 export const onOverride = (state, isOn, nowMs) =>
-  !isOn && state.mode === 'calendar' && nowMs - state.calendarAt >= GRACE_MS
+  !isOn && clearedBar(state, nowMs)
+    ? { ...state, quotaCleared: true }
+    : !isOn && state.mode === 'calendar' && nowMs - state.calendarAt >= GRACE_MS
     ? {
         ...state,
         mode: undefined,

@@ -15,11 +15,15 @@ export const DEFAULTS = Object.freeze({
   s14clock: { enabled: true, topic: undefined },
   quota: {
     enabled: true,
-    activeMinutes: 15,
+    activeMinutes: 5,
     file: '~/.local/state/desk-agent/limits.json',
+    // The gauges also show while you use the Claude desktop app: it is in
+    // front, and the last keyboard or mouse input is at most idleSeconds ago.
+    claudeApp: { enabled: true, bundleIds: ['com.anthropic.claudefordesktop'], names: ['Claude'], idleSeconds: 120 },
     // Second source, for Claude in the desktop app or the web (no status line).
     // Undocumented endpoint: see src/quota/usage-api.mjs.
-    usageApi: { enabled: true, olderThanSeconds: 120, everySeconds: 180, keychainService: 'Claude Code-credentials' },
+    // While you use the Claude app, the endpoint is asked each activeEverySeconds.
+    usageApi: { enabled: true, olderThanSeconds: 120, everySeconds: 180, activeEverySeconds: 60, keychainService: 'Claude Code-credentials' },
   },
   calendar: {
     enabled: true,

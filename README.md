@@ -12,11 +12,15 @@ desk-agent is one program that runs on the Mac at login. It does these tasks:
 2. A countdown stays on the clock until the event starts. If you push the clock button, or press **Clear** in Home Assistant, desk-agent stops the countdown for that event.
 3. desk-agent ignores all-day events and events that you declined.
 4. A message has priority over the quota bar. A message is a text from the **Message** entity in Home Assistant or from the `<base>/show` topic. desk-agent does not replace it.
-5. The quota bar has priority over the time and over a quota error. The bar shows while the quota changed in the last 15 minutes. A change is one step of the bar or more (one segment, 1/126 of a bar), or a change of the number (the whole percent), or a new 5-hour window. Each change sends the new bar and starts the 15 minutes again. After 15 minutes without a change, the clock shows the time.
-6. If a message ends in those 15 minutes, the bar shows for the time that remains.
-7. If you push the clock button during the bar, the bar stays off until the next change.
-8. The first quota value after desk-agent starts is not a change.
-9. A quota error (`QUOTA ERR Q1` to `Q5`, see below) shows for 60 seconds, and again every 30 minutes while it continues. It has priority over the quota bar, but not over a countdown.
+5. The quota bar has priority over the time and over a quota error. The bar shows:
+   - while you use the Claude desktop app, and for 5 minutes after that. "Use" means that the app is in front, and that you used the keyboard or the mouse in the last 2 minutes.
+   - for 5 minutes after the quota changes. A change is one step of the bar or more (one segment, 1/126 of a bar), or a change of the number (the whole percent), or a new 5-hour window.
+
+   While you use the app, desk-agent sends the bar again once each minute with the new end time, and asks the usage endpoint each minute (not each 3 minutes). After the 5 minutes, the clock shows the time.
+6. If a message ends while the bar is active, the bar shows for the time that remains.
+7. If you push the clock button during the bar, the bar stays off until the next quota change, also while you use the app.
+8. The first quota value after desk-agent starts is not a change. But if you use the app at that time, the bar shows.
+9. A quota error (`QUOTA ERR Q1` to `Q5`, see below) shows for 60 seconds, and again every 30 minutes while it continues. It waits until the quota bar ends, and a countdown has priority over it.
 
 You can change the times in the configuration file.
 
@@ -121,11 +125,15 @@ When the source works again, the error stops. When the status line writes new da
 | `keyboard.enabled` | `true` | Keyboard clock on or off |
 | `keyboard.syncSeconds` | `15` | Time between keyboard syncs |
 | `quota.enabled` | `true` | Quota bar on or off |
-| `quota.activeMinutes` | `15` | The bar shows while the quota changed in this time |
+| `quota.activeMinutes` | `5` | The bar shows for this time after a quota change or after you use the Claude app |
+| `quota.claudeApp.enabled` | `true` | Show the bar while you use the Claude desktop app |
+| `quota.claudeApp.bundleIds`, `quota.claudeApp.names` | `["com.anthropic.claudefordesktop"]`, `["Claude"]` | The front app is Claude if its bundle ID or its name is in one of these lists |
+| `quota.claudeApp.idleSeconds` | `120` | The app is in use if the last keyboard or mouse input is at most this old |
 | `quota.file` | `~/.local/state/desk-agent/limits.json` | File from the status line hook |
 | `quota.usageApi.enabled` | `true` | Use the undocumented usage endpoint when the status line data is old |
 | `quota.usageApi.olderThanSeconds` | `120` | Use the endpoint when `limits.json` is older than this |
 | `quota.usageApi.everySeconds` | `180` | Do not ask the endpoint more often than this |
+| `quota.usageApi.activeEverySeconds` | `60` | The same, while you use the Claude app |
 | `quota.usageApi.keychainService` | `Claude Code-credentials` | Keychain item with the Claude Code token |
 | `calendar.enabled` | `true` | Countdown on or off |
 | `calendar.warnMinutes` | `30` | Start the countdown this many minutes before an event |
@@ -163,6 +171,7 @@ node bin/desk-agent.mjs send clear
 | `src/quota/` | Usage limit math (pure) and the limits file |
 | `src/s14clock/` | MQTT messages (pure) and the client |
 | `src/keyboard/` | Raw HID time report (pure) and the sync |
+| `src/activity/` | Is the Claude desktop app in use (`lsappinfo`, `ioreg`) |
 | `src/send/` | `desk-agent send`: command line to one action (pure) |
 | `calendar/` | DeskAgentCalendar: Swift EventKit agent app, its Info.plist and `build.sh` |
 | `launchd/install.sh` | LaunchAgent installer |
