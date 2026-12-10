@@ -26,10 +26,29 @@ const startKeyboard = async () => {
   log('keyboard: clock sync on')
 }
 
+const PASSWORD_RETRY_SECONDS = 60
+
+const readPassword = () => {
+  try {
+    return { value: mqttPassword(config.mqtt) }
+  } catch (error) {
+    return { error: error.message.split('\n')[0] }
+  }
+}
+
 const startClock = () => {
   if (!config.s14clock.enabled) return
   if (!config.s14clock.topic) {
     log('s14clock: off, because s14clock.topic is not set in the config file')
+    return
+  }
+
+  // Without the password (for example, the Keychain item is not there yet),
+  // try again later. The keyboard clock continues to work.
+  const password = readPassword()
+  if (password.error) {
+    log(`s14clock: no MQTT password (${password.error}). Next try in ${PASSWORD_RETRY_SECONDS} s.`)
+    setTimeout(startClock, PASSWORD_RETRY_SECONDS * 1000)
     return
   }
 
@@ -41,7 +60,7 @@ const startClock = () => {
   const clock = connectClock({
     url: config.mqtt.url,
     username: config.mqtt.username,
-    password: mqttPassword(config.mqtt),
+    password: password.value,
     topic: config.s14clock.topic,
     log,
     onConnect: () => { state = onReconnect(state) },

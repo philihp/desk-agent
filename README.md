@@ -65,7 +65,9 @@ You can change the times in the configuration file.
    launchd/install.sh
    ```
 
-   This also stops the old `com.philihp.gmmk-pro-clock` agent, because desk-agent now sends the time to the keyboard.
+   This also stops the old `com.philihp.gmmk-pro-clock` agent and deletes its plist, because desk-agent now sends the time to the keyboard.
+
+If the MQTT password is not in the Keychain yet, desk-agent still sends the time to the keyboard. It looks for the password again each minute.
 
 The log is `~/Library/Logs/com.philihp.desk-agent.log`.
 

@@ -1,7 +1,8 @@
 #!/bin/sh
 # Installs the macOS LaunchAgent that runs desk-agent at login and keeps it running.
-# It also removes the older com.philihp.gmmk-pro-clock agent, because desk-agent
-# now sends the time to the keyboard.
+# It also stops the older com.philihp.gmmk-pro-clock agent and deletes its
+# plist, because desk-agent now sends the time to the keyboard. If the plist
+# stayed, the old agent would start again at the next login.
 set -eu
 DIR="$(cd "$(dirname "$0")/.." && pwd)"
 NODE="$(command -v node)"
@@ -30,8 +31,9 @@ PLIST
 
 if launchctl print "gui/$(id -u)/$OLD" >/dev/null 2>&1; then
   launchctl bootout "gui/$(id -u)/$OLD" || true
-  echo "Stopped $OLD (desk-agent replaces it). Its plist stays in ~/Library/LaunchAgents."
+  echo "Stopped $OLD (desk-agent replaces it)."
 fi
+rm -f "$HOME/Library/LaunchAgents/$OLD.plist"
 launchctl bootout "gui/$(id -u)/$LABEL" 2>/dev/null || true
 launchctl bootstrap "gui/$(id -u)" "$PLIST"
 echo "Installed $LABEL. Log: $LOG"

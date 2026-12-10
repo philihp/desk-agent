@@ -33,6 +33,11 @@ test('agent sends countdown, honors dismissal, then shows the quota bar after a 
   server.listen(0)
   await once(server, 'listening')
   const url = `mqtt://127.0.0.1:${server.address().port}`
+  // Register this first, so that a failed assertion cannot leave the broker open.
+  t.after(() => {
+    server.close()
+    broker.close()
+  })
 
   const dir = mkdtempSync(join(tmpdir(), 'desk-agent-'))
   const limitsFile = join(dir, 'limits.json')
@@ -46,7 +51,9 @@ test('agent sends countdown, honors dismissal, then shows the quota bar after a 
     calendar: { helper: join(ROOT, 'e2e', 'fake-calendar.mjs'), pollSeconds: 1 },
   }))
   const fakeStart = new Date(Date.now() + 12 * 60000 - 5000).toISOString()
-  const env = { ...process.env, DESK_AGENT_CONFIG: configFile, FAKE_START: fakeStart }
+  // DESK_AGENT_STATUSLINE_NEXT can be set on the machine that runs the test. Remove it.
+  const { DESK_AGENT_STATUSLINE_NEXT: _next, ...cleanEnv } = process.env
+  const env = { ...cleanEnv, DESK_AGENT_CONFIG: configFile, FAKE_START: fakeStart }
 
   // The status line hook saves the limits and prints a line.
   const statusline = (fiveHourUsed) =>
@@ -68,8 +75,6 @@ test('agent sends countdown, honors dismissal, then shows the quota bar after a 
   t.after(async () => {
     agent.kill()
     await watcher.endAsync()
-    server.close()
-    broker.close()
   })
 
   const show = await waitFor(messages, (m) => m.topic === `${TOPIC}/show`)
