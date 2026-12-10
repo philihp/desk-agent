@@ -60,7 +60,7 @@ const startClock = () => {
   let calendarAt = 0
   let calendarError
   let usageApiAt
-  let usageApiError
+  let usageApiError = 'not asked yet' // so that the first result is always logged
   let usageApiCode
 
   const clock = connectClock({
