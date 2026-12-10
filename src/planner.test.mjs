@@ -206,3 +206,13 @@ test('when the error goes away, it can show again later', () => {
   assert.equal(cleared.state.errorCode, undefined)
   assert.equal(decide(cleared.state, inputs({ quota, quotaError: 'Q4', nowMs: NOW + 2 * MIN })).actions.length, 1)
 })
+
+test('a quota error waits while the gauges show, then shows', () => {
+  const start = decide(initialState, inputs())
+  const bar = decide(start.state, inputs({ nowMs: NOW + MIN, limits: used(60) }))
+  assert.equal(bar.actions[0].type, 'quota')
+  const during = decide(bar.state, inputs({ nowMs: NOW + 2 * MIN, limits: used(60), quotaError: 'Q5' }))
+  assert.deepEqual(during.actions, [])
+  const after = decide(during.state, inputs({ nowMs: NOW + 7 * MIN, limits: used(60), quotaError: 'Q5' }))
+  assert.deepEqual(after.actions, [{ type: 'show', text: 'QUOTA ERR Q5', duration: 60 }])
+})

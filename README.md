@@ -12,8 +12,8 @@ desk-agent is one program that runs on the Mac at login. It does these tasks:
 2. A countdown stays on the clock until the event starts. If you push the clock button, or press **Clear** in Home Assistant, desk-agent stops the countdown for that event.
 3. desk-agent ignores all-day events and events that you declined.
 4. A message has priority over the quota bar. A message is a text from the **Message** entity in Home Assistant or from the `<base>/show` topic. desk-agent does not replace it.
-5. The quota bar has priority over the time. The bar shows while the quota changed in the last 5 minutes. A change is one step of the bar or more (one segment, 1/126 of a bar), or a change of the number (the whole percent), or a new 5-hour window. Each change sends the new bar and starts the 5 minutes again. After 5 minutes without a change, the clock shows the time.
-6. If a message ends in those 5 minutes, the bar shows for the time that remains.
+5. The quota bar has priority over the time and over a quota error. The bar shows while the quota changed in the last 15 minutes. A change is one step of the bar or more (one segment, 1/126 of a bar), or a change of the number (the whole percent), or a new 5-hour window. Each change sends the new bar and starts the 15 minutes again. After 15 minutes without a change, the clock shows the time.
+6. If a message ends in those 15 minutes, the bar shows for the time that remains.
 7. If you push the clock button during the bar, the bar stays off until the next change.
 8. The first quota value after desk-agent starts is not a change.
 9. A quota error (`QUOTA ERR Q1` to `Q5`, see below) shows for 60 seconds, and again every 30 minutes while it continues. It has priority over the quota bar, but not over a countdown.
@@ -121,7 +121,7 @@ When the source works again, the error stops. When the status line writes new da
 | `keyboard.enabled` | `true` | Keyboard clock on or off |
 | `keyboard.syncSeconds` | `15` | Time between keyboard syncs |
 | `quota.enabled` | `true` | Quota bar on or off |
-| `quota.activeMinutes` | `5` | The bar shows while the quota changed in this time |
+| `quota.activeMinutes` | `15` | The bar shows while the quota changed in this time |
 | `quota.file` | `~/.local/state/desk-agent/limits.json` | File from the status line hook |
 | `quota.usageApi.enabled` | `true` | Use the undocumented usage endpoint when the status line data is old |
 | `quota.usageApi.olderThanSeconds` | `120` | Use the endpoint when `limits.json` is older than this |

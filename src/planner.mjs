@@ -8,7 +8,8 @@
 //   2. A message from another program (the Message entity in Home Assistant,
 //      or <base>/show). The agent does not replace it.
 //   3. Quota bar, while the quota changed by at least one bar step in the
-//      last quota.activeMinutes. Each change sends the new bar and starts
+//      last quota.activeMinutes (default 15). Only a countdown or a message
+//      replaces it; a quota error waits until the bar ends. Each change sends the new bar and starts
 //      the time again. Then the clock shows the time by itself, because the
 //      bar is sent with the time that remains as its duration.
 //      The first value after a start is not a change.
@@ -114,7 +115,11 @@ export const decide = (before, inputs) => {
   const active = warning && !includes(warning.key, state.dismissed)
   if (active) return calendarStep(inputs.nowMs, inputs.calendar.transition)(state, warning)
   const afterCalendar = endCalendar(state)
-  const { shown, ...afterError } = errorStep(inputs.quotaError, inputs.nowMs)(afterCalendar)
+  // A quota error does not replace the gauges; it shows after they end.
+  const gaugesUp = inputs.quota.enabled && activeMsLeft(afterCalendar.state, inputs.quota.activeMinutes, inputs.nowMs) > 0
+  const { shown, ...afterError } = gaugesUp
+    ? { ...afterCalendar, shown: false }
+    : errorStep(inputs.quotaError, inputs.nowMs)(afterCalendar)
   if (shown) return afterError   // the bar comes back after the error message ends
   return inputs.quota.enabled
     ? quotaStep({ ...inputs.quota, limits: inputs.limits }, inputs.nowMs)(afterError)

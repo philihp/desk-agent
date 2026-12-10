@@ -15,7 +15,7 @@ export const DEFAULTS = Object.freeze({
   s14clock: { enabled: true, topic: undefined },
   quota: {
     enabled: true,
-    activeMinutes: 5,
+    activeMinutes: 15,
     file: '~/.local/state/desk-agent/limits.json',
     // Second source, for Claude in the desktop app or the web (no status line).
     // Undocumented endpoint: see src/quota/usage-api.mjs.
