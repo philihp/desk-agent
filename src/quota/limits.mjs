@@ -43,9 +43,9 @@ export const quotaRemaining = (limits, nowMs) => ({
   weekly: remainingIn(nowMs)(propOr(undefined, 'seven_day', limits)),
 })
 
-// Bar steps for one half of the S14Clock (12 digits x 5 steps). Used to see
+// Bar steps for one half of the S14Clock (12 digits x 14 segments).
 // if a change is big enough to show on the clock.
-export const BAR_STEPS = 60
+export const BAR_STEPS = 168
 export const toSteps = (pct) => (isNil(pct) ? -1 : Math.round((clamp(0, 100, pct) * BAR_STEPS) / 100))
 
 export const quotaKey = ({ fiveHour, weekly }) => `${toSteps(fiveHour)}/${toSteps(weekly)}`

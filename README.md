@@ -11,7 +11,7 @@ desk-agent is one program that runs on the Mac at login. It does these tasks:
 1. A countdown has priority over the quota bar.
 2. A countdown stays on the clock until the event starts. If you push the clock button, or press **Clear** in Home Assistant, desk-agent stops the countdown for that event.
 3. desk-agent ignores all-day events and events that you declined.
-4. The quota bar shows for 20 seconds when it changes by one step (1/60 of a half). It also shows every 10 minutes. At other times the clock shows the time.
+4. The quota bar shows for 20 seconds when it changes by one step (1/168 of a half, one segment). It also shows every 10 minutes. At other times the clock shows the time.
 
 You can change the times in the configuration file.
 

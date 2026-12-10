@@ -39,10 +39,10 @@ test('quotaRemaining is 100 - used, and 100 after the reset time', () => {
 })
 
 test('quotaKey changes only when the bar changes by one step', () => {
-  assert.equal(toSteps(50), 30)
-  assert.equal(quotaKey({ fiveHour: 50, weekly: 50.4 }), quotaKey({ fiveHour: 50.2, weekly: 50 }))
-  assert.notEqual(quotaKey({ fiveHour: 50, weekly: 50 }), quotaKey({ fiveHour: 51.7, weekly: 50 }))
-  assert.equal(quotaKey({ fiveHour: undefined, weekly: 100 }), '-1/60')
+  assert.equal(toSteps(50), 84)
+  assert.equal(quotaKey({ fiveHour: 50, weekly: 50.2 }), quotaKey({ fiveHour: 50.1, weekly: 50 }))
+  assert.notEqual(quotaKey({ fiveHour: 50, weekly: 50 }), quotaKey({ fiveHour: 50.6, weekly: 50 }))
+  assert.equal(quotaKey({ fiveHour: undefined, weekly: 100 }), '-1/168')
 })
 
 test('statusText shows what is known', () => {
