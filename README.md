@@ -16,6 +16,7 @@ desk-agent is one program that runs on the Mac at login. It does these tasks:
 6. If a message ends in those 5 minutes, the bar shows for the time that remains.
 7. If you push the clock button during the bar, the bar stays off until the next change.
 8. The first quota value after desk-agent starts is not a change.
+9. A quota error (`QUOTA ERR Q1` to `Q5`, see below) shows for 60 seconds, and again every 30 minutes while it continues. It has priority over the quota bar, but not over a countdown.
 
 You can change the times in the configuration file.
 
@@ -74,11 +75,37 @@ The log is `~/Library/Logs/com.philihp.desk-agent.log`.
 
 ## How the quota gets to the clock
 
-Claude Code runs the status line command each time its screen changes. It gives the command a JSON object that contains `rate_limits.five_hour` and `rate_limits.seven_day`, each with `used_percentage` and `resets_at`. `bin/statusline.mjs` keeps the last values in `~/.local/state/desk-agent/limits.json`. desk-agent reads that file.
+desk-agent has two sources for the quota. Both write `~/.local/state/desk-agent/limits.json`, and desk-agent reads that file.
 
-- The values are only new while you use Claude Code.
-- After `resets_at`, desk-agent shows that half as full (100 %), because the window started again.
+1. **The Claude Code status line (first source).** Claude Code in a terminal runs the status line command each time its screen changes. It gives the command a JSON object that contains `rate_limits.five_hour` and `rate_limits.seven_day`, each with `used_percentage` and `resets_at`. `bin/statusline.mjs` writes these values to the file. This source is documented, but it works only while you use Claude Code in a terminal. The Claude desktop app and the web do not run a status line.
+2. **The usage endpoint (second source).** When the file is older than 2 minutes, desk-agent asks `https://api.anthropic.com/api/oauth/usage`, at most every 3 minutes. It uses the Claude Code token from the Keychain item `Claude Code-credentials`. desk-agent only reads this token. It never refreshes or changes it. **Anthropic does not document this endpoint.** It can change or stop without warning. If it fails, the clock shows an error (see the next section).
+
+Rules:
+
+- The clock shows the quota **used** (0 % = fresh, 100 % = limit, shown as `FU`).
+- After `resets_at`, desk-agent shows that half as 0 %, because the window started again.
 - A window can be absent from the input. Then desk-agent keeps the last known value.
+- The first time desk-agent reads the Keychain item, macOS asks: "security wants to use your confidential information stored in "Claude Code-credentials"". Click **Always Allow**.
+
+## Quota errors on the clock
+
+When desk-agent uses the usage endpoint and the endpoint fails, the clock shows `QUOTA ERR` and a code, for example `QUOTA ERR Q4`. The message stays for 60 seconds. It comes back every 30 minutes while the error continues. The countdown for an event has priority.
+
+The log has the details:
+
+```sh
+grep 'quota:' ~/Library/Logs/com.philihp.desk-agent.log | tail -5
+```
+
+| Code | Problem | What to do |
+|---|---|---|
+| `Q1` | There is no Claude Code token in the Keychain, or desk-agent cannot read it. | 1. Do this command: `security find-generic-password -s "Claude Code-credentials"`. If it finds no item, start `claude` in a terminal and sign in with `/login`. 2. If you clicked **Deny** when macOS asked about the Keychain, open **Keychain Access**, find `Claude Code-credentials`, open **Access Control**, and add `/usr/bin/security`. Or delete the item and sign in to Claude Code again. |
+| `Q2` | The Claude Code token expired. | Use Claude Code one time (in the desktop app or in a terminal). Claude Code gets a new token. desk-agent tries again in 3 minutes or less. |
+| `Q3` | The endpoint refused the token (HTTP 401 or 403). | Sign in again: start `claude` in a terminal and do `/login`. If the error continues after you sign in, Anthropic possibly changed the endpoint. Then do the steps for `Q4`. |
+| `Q4` | The endpoint changed or is gone (another HTTP error, or an answer without `five_hour` and `seven_day`). | The log shows the HTTP status. Look for news about `api/oauth/usage` (for example, in the issues of open-source Claude Code status line tools). Then update `src/quota/usage-api.mjs`. Until then, you can turn the endpoint off: set `"usageApi": { "enabled": false }` in `quota` in the configuration file, and restart desk-agent. Then the quota comes only from the terminal status line, and the error stops. |
+| `Q5` | desk-agent cannot connect to the endpoint. | Make sure that the Mac is online. If you use a firewall or a VPN that controls apps (for example, Little Snitch), let `node` connect to `api.anthropic.com`. |
+
+When the source works again, the error stops. When the status line writes new data, the error also stops, because desk-agent then does not use the endpoint.
 
 ## Configuration
 
@@ -96,6 +123,10 @@ Claude Code runs the status line command each time its screen changes. It gives 
 | `quota.enabled` | `true` | Quota bar on or off |
 | `quota.activeMinutes` | `5` | The bar shows while the quota changed in this time |
 | `quota.file` | `~/.local/state/desk-agent/limits.json` | File from the status line hook |
+| `quota.usageApi.enabled` | `true` | Use the undocumented usage endpoint when the status line data is old |
+| `quota.usageApi.olderThanSeconds` | `120` | Use the endpoint when `limits.json` is older than this |
+| `quota.usageApi.everySeconds` | `180` | Do not ask the endpoint more often than this |
+| `quota.usageApi.keychainService` | `Claude Code-credentials` | Keychain item with the Claude Code token |
 | `calendar.enabled` | `true` | Countdown on or off |
 | `calendar.warnMinutes` | `30` | Start the countdown this many minutes before an event |
 | `calendar.transition` | `flash` | Transition for each new countdown text: `none`, `shutter`, `shift`, `drip`, `flip`, `flash` or `spin` |

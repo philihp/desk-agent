@@ -7,7 +7,9 @@
 import { homedir } from 'node:os'
 import { loadConfig, mqttPassword } from '../src/config.mjs'
 import { syncKeyboards } from '../src/keyboard/sync.mjs'
-import { readLimits } from '../src/quota/store.mjs'
+import { readLimits, writeLimits, limitsWrittenMs } from '../src/quota/store.mjs'
+import { fetchUsageLimits, shouldAskUsageApi, quotaErrorToShow } from '../src/quota/usage-api.mjs'
+import { mergeLimits } from '../src/quota/limits.mjs'
 import { readEventsFile } from '../src/calendar/events-file.mjs'
 import { connectClock } from '../src/s14clock/client.mjs'
 import { decide, initialState, onMessage, onOverride, onReconnect } from '../src/planner.mjs'
@@ -57,6 +59,9 @@ const startClock = () => {
   let events = []
   let calendarAt = 0
   let calendarError
+  let usageApiAt
+  let usageApiError
+  let usageApiCode
 
   const clock = connectClock({
     url: config.mqtt.url,
@@ -80,14 +85,31 @@ const startClock = () => {
     calendarError = result.error
   }
 
+  // When the status line has not written the limits for a while (Claude in the
+  // desktop app or the web), ask the usage endpoint and write its answer into
+  // the same file. Log an error once, when it changes.
+  const refreshQuotaFromApi = async (nowMs) => {
+    const api = config.quota.usageApi
+    if (!config.quota.enabled || !api.enabled) return
+    if (!shouldAskUsageApi({ nowMs, limitsWrittenMs: limitsWrittenMs(config.quota.file), lastAskMs: usageApiAt }, api)) return
+    usageApiAt = nowMs
+    const result = await fetchUsageLimits(api, nowMs)
+    if (result.limits) writeLimits(config.quota.file, mergeLimits(readLimits(config.quota.file), result.limits))
+    if (result.error !== usageApiError) log(result.error ? `quota: ${result.code} ${result.error}` : 'quota: usage endpoint OK')
+    usageApiError = result.error
+    usageApiCode = result.code
+  }
+
   const tick = async () => {
     const nowMs = Date.now()
     refreshCalendar(nowMs)
+    await refreshQuotaFromApi(nowMs)
     if (!clock.isConnected()) return
     const result = decide(state, {
       nowMs,
       events,
       limits: readLimits(config.quota.file),
+      quotaError: quotaErrorToShow(usageApiCode, nowMs, limitsWrittenMs(config.quota.file), config.quota.usageApi.olderThanSeconds),
       calendar: config.calendar,
       quota: config.quota,
     })

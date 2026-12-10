@@ -185,3 +185,24 @@ test('each countdown text comes with the configured transition', () => {
   assert.deepEqual(log[0], [{ type: 'show', text: 'STANDUP IN 12M', duration: 0, transition: 'flash' }])
   assert.deepEqual(log[1], [{ type: 'show', text: 'STANDUP IN 11M', duration: 0, transition: 'flash' }])
 })
+
+test('a quota error shows once, again after 30 minutes, and the countdown wins over it', () => {
+  const quota = { enabled: false }
+  const first = decide(initialState, inputs({ quota, quotaError: 'Q4' }))
+  assert.deepEqual(first.actions, [{ type: 'show', text: 'QUOTA ERR Q4', duration: 60 }])
+  assert.deepEqual(decide(first.state, inputs({ quota, quotaError: 'Q4', nowMs: NOW + 10 * MIN })).actions, [])
+  assert.deepEqual(decide(first.state, inputs({ quota, quotaError: 'Q4', nowMs: NOW + 30 * MIN })).actions, [{ type: 'show', text: 'QUOTA ERR Q4', duration: 60 }])
+  // a new code shows at once
+  assert.deepEqual(decide(first.state, inputs({ quota, quotaError: 'Q2', nowMs: NOW + MIN })).actions, [{ type: 'show', text: 'QUOTA ERR Q2', duration: 60 }])
+  // the countdown has priority
+  const countdown = decide(initialState, inputs({ quota, quotaError: 'Q4', events: [standup(NOW + 5 * MIN)] }))
+  assert.equal(countdown.actions[0].text, 'STANDUP IN 5M')
+})
+
+test('when the error goes away, it can show again later', () => {
+  const quota = { enabled: false }
+  const first = decide(initialState, inputs({ quota, quotaError: 'Q4' }))
+  const cleared = decide(first.state, inputs({ quota, nowMs: NOW + MIN }))
+  assert.equal(cleared.state.errorCode, undefined)
+  assert.equal(decide(cleared.state, inputs({ quota, quotaError: 'Q4', nowMs: NOW + 2 * MIN })).actions.length, 1)
+})

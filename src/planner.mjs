@@ -32,7 +32,26 @@ export const initialState = Object.freeze({
   quotaChangedAt: undefined, // ms of the last change of the bar steps
   quotaSentKey: undefined, // bar steps on the clock, sent by us
   messageOn: false,     // the clock reports a message text
+  errorCode: undefined, // quota error code last shown on the clock
+  errorShownAt: undefined, // ms when it was shown
 })
+
+// A quota source error (QUOTA_ERRORS in quota/usage-api.mjs) shows on the
+// clock for QUOTA_ERROR_SECONDS when it first appears, and again every
+// QUOTA_ERROR_REPEAT_MS while it lasts. The countdown has priority.
+export const QUOTA_ERROR_SECONDS = 60
+export const QUOTA_ERROR_REPEAT_MS = 30 * 60000
+
+const errorStep = (code, nowMs) => ({ state, actions }) =>
+  !code
+    ? { state: { ...state, errorCode: undefined, errorShownAt: undefined }, actions, shown: false }
+    : state.errorCode === code && nowMs - state.errorShownAt < QUOTA_ERROR_REPEAT_MS
+      ? { state, actions, shown: false }
+      : {
+          state: { ...state, errorCode: code, errorShownAt: nowMs },
+          actions: [...actions, { type: 'show', text: `QUOTA ERR ${code}`, duration: QUOTA_ERROR_SECONDS }],
+          shown: true,
+        }
 
 // Each new countdown text (once a minute) comes in with a transition, to catch the eye.
 const calendarStep = (nowMs, transition) => (state, warning) =>
@@ -88,16 +107,18 @@ const quotaStep = (config, nowMs) => ({ state, actions }) => {
       }
 }
 
-// inputs: { nowMs, events, limits, calendar: { enabled, warnMinutes }, quota: { enabled, activeMinutes } }
+// inputs: { nowMs, events, limits, quotaError?, calendar: { enabled, warnMinutes }, quota: { enabled, activeMinutes } }
 export const decide = (before, inputs) => {
   const state = trackQuota({ ...inputs.quota, limits: inputs.limits }, inputs.nowMs)(before)
   const warning = inputs.calendar.enabled ? warningFor(inputs.calendar.warnMinutes, inputs.calendar.calendars)(inputs.events, inputs.nowMs) : undefined
   const active = warning && !includes(warning.key, state.dismissed)
   if (active) return calendarStep(inputs.nowMs, inputs.calendar.transition)(state, warning)
   const afterCalendar = endCalendar(state)
+  const { shown, ...afterError } = errorStep(inputs.quotaError, inputs.nowMs)(afterCalendar)
+  if (shown) return afterError   // the bar comes back after the error message ends
   return inputs.quota.enabled
-    ? quotaStep({ ...inputs.quota, limits: inputs.limits }, inputs.nowMs)(afterCalendar)
-    : afterCalendar
+    ? quotaStep({ ...inputs.quota, limits: inputs.limits }, inputs.nowMs)(afterError)
+    : afterError
 }
 
 // The clock reports its message text (<base>/message). The text is empty

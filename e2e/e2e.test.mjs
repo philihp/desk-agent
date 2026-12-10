@@ -48,7 +48,7 @@ test('agent sends countdown, honors dismissal, then shows the quota bar after a 
     mqtt: { url },
     s14clock: { topic: TOPIC },
     keyboard: { enabled: false },
-    quota: { file: limitsFile, activeMinutes: 5 },
+    quota: { file: limitsFile, activeMinutes: 5, usageApi: { enabled: false } },
     calendar: { eventsFile, pollSeconds: 1, calendars: ['Work'] },
   }))
   // What DeskAgentCalendar writes: one event in a named calendar, one in another.

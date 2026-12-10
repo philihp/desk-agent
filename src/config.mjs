@@ -13,7 +13,14 @@ export const DEFAULTS = Object.freeze({
   keyboard: { enabled: true, syncSeconds: 15 },
   mqtt: { url: 'mqtt://homeassistant.local:1883', username: undefined, password: undefined, passwordCommand: undefined },
   s14clock: { enabled: true, topic: undefined },
-  quota: { enabled: true, activeMinutes: 5, file: '~/.local/state/desk-agent/limits.json' },
+  quota: {
+    enabled: true,
+    activeMinutes: 5,
+    file: '~/.local/state/desk-agent/limits.json',
+    // Second source, for Claude in the desktop app or the web (no status line).
+    // Undocumented endpoint: see src/quota/usage-api.mjs.
+    usageApi: { enabled: true, olderThanSeconds: 120, everySeconds: 180, keychainService: 'Claude Code-credentials' },
+  },
   calendar: {
     enabled: true,
     warnMinutes: 30,

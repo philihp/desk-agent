@@ -1,0 +1,59 @@
+import { test } from 'node:test'
+import assert from 'node:assert/strict'
+import { limitsFromUsageApi, accessTokenFrom, shouldAskUsageApi, codeForStatus, QUOTA_ERRORS, quotaErrorToShow } from './usage-api.mjs'
+
+test('limitsFromUsageApi maps utilization and resets_at', () => {
+  const body = {
+    five_hour: { utilization: 42.5, resets_at: '2026-12-10T08:00:00Z' },
+    seven_day: { utilization: 11, resets_at: null },
+    seven_day_opus: { utilization: 3 },
+  }
+  assert.deepEqual(limitsFromUsageApi(body), {
+    five_hour: { used: 42.5, resetsAt: Date.parse('2026-12-10T08:00:00Z') / 1000 },
+    seven_day: { used: 11 },
+  })
+})
+
+test('limitsFromUsageApi skips bad or absent windows', () => {
+  assert.deepEqual(limitsFromUsageApi({}), {})
+  assert.deepEqual(limitsFromUsageApi(null), {})
+  assert.deepEqual(limitsFromUsageApi({ five_hour: { utilization: 'x' }, seven_day: { utilization: 130 } }), { seven_day: { used: 100 } })
+})
+
+test('accessTokenFrom reads the token, and refuses an expired one without showing it', () => {
+  const now = 1_000_000
+  assert.deepEqual(accessTokenFrom(JSON.stringify({ claudeAiOauth: { accessToken: 'secret', expiresAt: now + 1 } }), now), { token: 'secret' })
+  const expired = accessTokenFrom(JSON.stringify({ claudeAiOauth: { accessToken: 'secret', expiresAt: now } }), now)
+  assert.match(expired.error, /expired/)
+  assert.equal(expired.code, 'Q2')
+  assert.equal(accessTokenFrom('{}', now).code, 'Q1')
+  assert.ok(!JSON.stringify(expired).includes('secret'))
+  assert.match(accessTokenFrom('{}', now).error, /no claudeAiOauth/)
+  assert.match(accessTokenFrom('not json', now).error, /not JSON/)
+})
+
+test('shouldAskUsageApi: only when limits are old, and not too often', () => {
+  const cfg = { olderThanSeconds: 120, everySeconds: 180 }
+  const now = 10_000_000
+  assert.equal(shouldAskUsageApi({ nowMs: now, limitsWrittenMs: now - 60_000, lastAskMs: undefined }, cfg), false)  // fresh status line data
+  assert.equal(shouldAskUsageApi({ nowMs: now, limitsWrittenMs: now - 300_000, lastAskMs: undefined }, cfg), true)
+  assert.equal(shouldAskUsageApi({ nowMs: now, limitsWrittenMs: undefined, lastAskMs: undefined }, cfg), true)    // no file yet
+  assert.equal(shouldAskUsageApi({ nowMs: now, limitsWrittenMs: now - 300_000, lastAskMs: now - 60_000 }, cfg), false) // asked a minute ago
+  assert.equal(shouldAskUsageApi({ nowMs: now, limitsWrittenMs: now - 300_000, lastAskMs: now - 180_000 }, cfg), true)
+})
+
+test('codeForStatus: a refused token is Q3, anything else is Q4; every code has a text', () => {
+  assert.equal(codeForStatus(401), 'Q3')
+  assert.equal(codeForStatus(403), 'Q3')
+  assert.equal(codeForStatus(404), 'Q4')
+  assert.equal(codeForStatus(500), 'Q4')
+  assert.deepEqual(Object.keys(QUOTA_ERRORS), ['Q1', 'Q2', 'Q3', 'Q4', 'Q5'])
+})
+
+test('quotaErrorToShow: only while the limits are old', () => {
+  const now = 10_000_000
+  assert.equal(quotaErrorToShow('Q4', now, now - 300_000, 120), 'Q4')
+  assert.equal(quotaErrorToShow('Q4', now, undefined, 120), 'Q4')
+  assert.equal(quotaErrorToShow('Q4', now, now - 30_000, 120), undefined)   // status line is fresh again
+  assert.equal(quotaErrorToShow(undefined, now, now - 300_000, 120), undefined)
+})
