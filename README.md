@@ -4,7 +4,7 @@ desk-agent is one program that runs on the Mac at login. It does these tasks:
 
 - **Keyboard clock.** It sends the local time to the GMMK Pro every 15 seconds over Raw HID. This task was the `host/` program in `gmmk-philihp-keyboard-firmware`.
 - **Calendar countdown.** When an event in macOS Calendar starts in 30 minutes or less, the S14Clock shows a countdown, for example `STANDUP IN 12M`. The text changes each minute. At the start time, the clock shows its usual content again.
-- **Claude quota bar.** The S14Clock shows the remaining 5-hour quota and the remaining weekly quota as a bar (see `MQTT.md` in the s14clock repo).
+- **Claude quota gauges.** The S14Clock shows the used 5-hour quota and the used weekly quota, each as a number and a bar, like a tachometer (see `MQTT.md` in the s14clock repo). The bars grow as you use Claude. `FU` means that you reached the limit.
 
 ## Rules for the S14Clock display
 

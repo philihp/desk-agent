@@ -37,6 +37,19 @@ export const remainingIn = (nowMs) => (window) =>
       ? 100
       : 100 - window.used
 
+// Percent used in one window at nowMs. A window past its reset time is at 0 again.
+export const usedIn = (nowMs) => (window) => {
+  const remaining = remainingIn(nowMs)(window)
+  return isNil(remaining) ? undefined : 100 - remaining
+}
+
+// limits -> { fiveHour, weekly } in percent used; undefined when unknown.
+// This is what the S14Clock shows: a tachometer that rises as you use Claude.
+export const quotaUsed = (limits, nowMs) => ({
+  fiveHour: usedIn(nowMs)(propOr(undefined, 'five_hour', limits)),
+  weekly: usedIn(nowMs)(propOr(undefined, 'seven_day', limits)),
+})
+
 // limits -> { fiveHour, weekly } in percent remaining; undefined when unknown.
 export const quotaRemaining = (limits, nowMs) => ({
   fiveHour: remainingIn(nowMs)(propOr(undefined, 'five_hour', limits)),

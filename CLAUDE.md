@@ -19,7 +19,7 @@ The one desktop program on the owner's Mac. It replaced `host/` in `gmmk-philihp
 ## Decisions and their reasons
 
 - Quota source: the Claude Code status line JSON (`rate_limits.five_hour/seven_day`, documented). We do not use the undocumented usage API with the Keychain token.
-- Values on the clock are percent **remaining** (100 − used). After `resets_at`, a half is 100 %.
+- Values on the clock are percent **used** (owner changed this from remaining: "a tachometer"). After `resets_at`, a half is 0 %.
 - Calendar: macOS Calendar through a Swift EventKit helper, chosen by the owner. The helper has an embedded Info.plist for the privacy text, and an ad-hoc signature.
 - Quota bar (owner's request, 2026-12-10): the bar shows while the quota changed in the last 5 minutes (`quota.activeMinutes`). It has priority over the time, but not over a message. The agent knows about a message from `<base>/message`: the firmware publishes the text there, and an empty text during the bar or the time. `<base>/override` is ON for the bar too, so it cannot tell the two apart.
 - The bar is sent with `duration` = the time that remains of the 5 minutes. The clock ends the bar by itself. The agent never sends `clear` for the bar, so it cannot remove a message of another program.

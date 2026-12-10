@@ -42,27 +42,27 @@ test('a quota change shows the bar for activeMinutes; each change starts the tim
     inputs({ nowMs: NOW + 10 * MIN, limits: used(70) }),
   ])
   assert.deepEqual(log[0], [])
-  assert.deepEqual(log[1], [{ type: 'quota', fiveHour: 40, weekly: 75, duration: 300 }])
+  assert.deepEqual(log[1], [{ type: 'quota', fiveHour: 60, weekly: 25, duration: 300 }])
   assert.deepEqual(log[2], [])
-  assert.deepEqual(log[3], [{ type: 'quota', fiveHour: 30, weekly: 75, duration: 300 }])
+  assert.deepEqual(log[3], [{ type: 'quota', fiveHour: 70, weekly: 25, duration: 300 }])
   assert.deepEqual(log[4], [])
 })
 
 test('a change that moves neither the bar nor the number is not a change', () => {
-  // remaining 49.8 % -> 49.7 %: bar step 70 both times, number 49 both times
+  // used 50.2 % -> 50.3 %: bar step 70 both times, number 50 both times
   const { log } = run([inputs({ limits: used(50.2) }), inputs({ nowMs: NOW + MIN, limits: used(50.3) })])
   assert.deepEqual(log[1], [])
 })
 
 test('a change of the shown number alone is a change', () => {
-  // remaining 50 % -> 49.9 %: same bar step (70), but the number goes 50 -> 49
-  const { log } = run([inputs(), inputs({ nowMs: NOW + MIN, limits: used(50.1) })])
+  // used 49.9 % -> 50 %: same bar step (70), but the number goes 49 -> 50
+  const { log } = run([inputs({ limits: used(49.9) }), inputs({ nowMs: NOW + MIN, limits: used(50) })])
   assert.equal(log[1][0].type, 'quota')
 })
 
 test('a change of the weekly quota also shows the bar', () => {
   const { log } = run([inputs(), inputs({ nowMs: NOW + MIN, limits: used(50, 26) })])
-  assert.deepEqual(log[1], [{ type: 'quota', fiveHour: 50, weekly: 74, duration: 300 }])
+  assert.deepEqual(log[1], [{ type: 'quota', fiveHour: 50, weekly: 26, duration: 300 }])
 })
 
 test('the bar does not replace a message; it shows after the message, for the time that remains', () => {
@@ -71,7 +71,7 @@ test('the bar does not replace a message; it shows after the message, for the ti
   const held = decide(withMessage, inputs({ nowMs: NOW + MIN, limits: used(60) }))
   assert.deepEqual(held.actions, [])
   const after = decide(onMessage(held.state, ''), inputs({ nowMs: NOW + 3 * MIN, limits: used(60) }))
-  assert.deepEqual(after.actions, [{ type: 'quota', fiveHour: 40, weekly: 75, duration: 180 }])
+  assert.deepEqual(after.actions, [{ type: 'quota', fiveHour: 60, weekly: 25, duration: 180 }])
 })
 
 test('a message that ends after the active time gives no bar', () => {
@@ -86,7 +86,7 @@ test('a message during the bar replaces it; the bar comes back when the message 
   const during = decide(onMessage(state, 'HELLO'), inputs({ nowMs: NOW + 2 * MIN, limits: used(60) }))
   assert.deepEqual(during.actions, [])
   const after = decide(onMessage(during.state, ''), inputs({ nowMs: NOW + 2 * MIN + 30000, limits: used(60) }))
-  assert.deepEqual(after.actions, [{ type: 'quota', fiveHour: 40, weekly: 75, duration: 210 }])
+  assert.deepEqual(after.actions, [{ type: 'quota', fiveHour: 60, weekly: 25, duration: 210 }])
 })
 
 test('a bar that you clear on the clock stays off until the next change', () => {
@@ -103,7 +103,7 @@ test('a quota change during a countdown shows the bar after the countdown', () =
     inputs({ events, nowMs: NOW + MIN, limits: used(60) }),
     inputs({ events, nowMs: start, limits: used(60) }),
   ])
-  assert.deepEqual(log[2], [{ type: 'clear' }, { type: 'quota', fiveHour: 40, weekly: 75, duration: 240 }])
+  assert.deepEqual(log[2], [{ type: 'clear' }, { type: 'quota', fiveHour: 60, weekly: 25, duration: 240 }])
 })
 
 test('no quota bar when nothing is known', () => {
@@ -158,7 +158,7 @@ test('OFF at the end of a quota bar changes nothing', () => {
 test('after a reconnect the bar is sent again for the time that remains', () => {
   const { state } = run([inputs(), inputs({ nowMs: NOW + MIN, limits: used(60) })])
   const again = decide(onReconnect(state), inputs({ nowMs: NOW + 2 * MIN, limits: used(60) }))
-  assert.deepEqual(again.actions, [{ type: 'quota', fiveHour: 40, weekly: 75, duration: 240 }])
+  assert.deepEqual(again.actions, [{ type: 'quota', fiveHour: 60, weekly: 25, duration: 240 }])
 })
 
 test('after a reconnect the countdown is sent again', () => {

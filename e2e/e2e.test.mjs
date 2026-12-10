@@ -96,7 +96,7 @@ test('agent sends countdown, honors dismissal, then shows the quota bar after a 
   await watcher.publishAsync(`${TOPIC}/message`, '')
   const quota = await waitFor(messages, (m) => m.topic === `${TOPIC}/quota`)
   const { duration, ...values } = JSON.parse(quota.payload)
-  assert.deepEqual(values, { five_hour: 10, weekly: 50 })
+  assert.deepEqual(values, { five_hour: 90, weekly: 50 })   // percent used
   assert.ok(duration > 290 && duration <= 300, `duration ${duration}`)
   assert.equal(messages.filter((m) => m.topic === `${TOPIC}/show`).length, 1, 'no new countdown after dismissal')
 })
