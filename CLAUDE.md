@@ -32,7 +32,7 @@ The one desktop program on the owner's Mac. It replaced `host/` in `gmmk-philihp
 
 - DeskAgentCalendar.app: the TCC prompt through `open ... --args --request-access`, and access when launchd starts it. One-shot mode and `--list-calendars` worked on the Mac (run from Terminal).
 - node-hid and the keyboard on this code path (the code is the same as the old host program).
-- The Claude app check on the Mac: the bundle ID `com.anthropic.claudefordesktop` is not confirmed (the name `Claude` is the fallback), and the `lsappinfo` and `ioreg` output formats were written from documentation, not checked on this Mac. The log line `claude app: in use` confirms it.
+- The Claude app check on the Mac: the bundle ID `com.anthropic.claudefordesktop` is not confirmed (the name `Claude` is the fallback). The `lsappinfo` and `ioreg` formats are now from real output on the owner's Mac (`bundleID="..."`, `"Name" ASN:...`, `"HIDIdleTime" = <ns>`). The log line `claude app: in use` confirms it.
 
 ## Owner preferences
 

@@ -1,11 +1,14 @@
 // Is the Claude desktop app in use? It is in front, and you used the
 // keyboard or the mouse a short time ago. macOS only; no extra permission.
 //
-//   front app:  lsappinfo front            -> "ASN:0x0-0x1a01a:"
+//   front app:  lsappinfo front            -> "ASN:0x0-0x22022:"
 //               lsappinfo info -only bundleid ASN:...
-//                                          -> "CFBundleIdentifier"="com.anthropic.claudefordesktop"
+//                 [ NULL ]  ASN:0x0-0x22022: (in front)
+//                     bundleID="com.googlecode.iterm2"
 //               lsappinfo info -only name ASN:...
-//                                          -> "LSDisplayName"="Claude"
+//                 "iTerm2" ASN:0x0-0x22022: (in front)
+//                     bundleID=[ NULL ]
+//   (output seen on macOS, 2026-12-10)
 //   idle time:  ioreg -c IOHIDSystem -d 4  -> ... "HIDIdleTime" = 1234567890 ...  (nanoseconds)
 
 import { execFile } from 'node:child_process'
@@ -13,9 +16,15 @@ import { match, nth, pipe, trim, isNil, includes, any } from 'ramda'
 
 // ---------- pure ----------
 
-// The value of "key"="value" in lsappinfo output, or undefined.
-export const lsappinfoValue = (key) => (text) => {
-  const m = new RegExp(`"${key}"\\s*=\\s*"([^"]*)"`).exec(text ?? '')
+// Bundle ID from `lsappinfo info -only bundleid`, or undefined.
+export const bundleIdFrom = (text) => {
+  const m = /bundleID\s*=\s*"([^"]*)"/.exec(text ?? '')
+  return m ? m[1] : undefined
+}
+
+// App name from `lsappinfo info -only name`: the quoted text before the ASN.
+export const appNameFrom = (text) => {
+  const m = /^\s*"([^"]*)"\s+ASN:/m.exec(text ?? '')
   return m ? m[1] : undefined
 }
 
@@ -50,8 +59,8 @@ export const readActivity = async () => {
     run('/usr/sbin/ioreg', ['-c', 'IOHIDSystem', '-d', '4']),
   ])
   return {
-    bundleId: lsappinfoValue('CFBundleIdentifier')(ids),
-    name: lsappinfoValue('LSDisplayName')(names),
+    bundleId: bundleIdFrom(ids),
+    name: appNameFrom(names),
     idleSeconds: idleSecondsFrom(hid),
   }
 }
