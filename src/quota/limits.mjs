@@ -56,15 +56,31 @@ export const quotaRemaining = (limits, nowMs) => ({
   weekly: remainingIn(nowMs)(propOr(undefined, 'seven_day', limits)),
 })
 
-// What the S14Clock shows for one gauge: a bar of 10 digits x 14 segments,
+// End of the 5-hour window in Unix seconds, rounded to the minute (the
+// clock seeds the box order with the minute), or undefined.
+export const fiveHourResetsAt = (limits) => {
+  const resetsAt = limits?.five_hour?.resetsAt
+  return isNumber(resetsAt) ? Math.round(resetsAt / 60) * 60 : undefined
+}
+
+// Everything the S14Clock gauges show: used percent of both windows, and the
+// end of the 5-hour window for the box in the middle.
+export const quotaGauges = (limits, nowMs) => {
+  const resetsAt = fiveHourResetsAt(limits)
+  return { ...quotaUsed(limits, nowMs), ...(isNil(resetsAt) ? {} : { fiveHourResetsAt: resetsAt }) }
+}
+
+// What the S14Clock shows for one gauge: a bar of 9 digits x 14 segments,
 // and the percent rounded down. A change in either one is worth showing.
-export const BAR_STEPS = 140
+export const BAR_STEPS = 126
 export const toSteps = (pct) => (isNil(pct) ? -1 : Math.round((clamp(0, 100, pct) * BAR_STEPS) / 100))
 export const toShownNumber = (pct) => (isNil(pct) ? -1 : Math.floor(clamp(0, 100, pct)))
 
 const gaugeKey = (pct) => `${toSteps(pct)}:${toShownNumber(pct)}`
 
-export const quotaKey = ({ fiveHour, weekly }) => `${gaugeKey(fiveHour)}/${gaugeKey(weekly)}`
+// A new 5-hour window is also worth showing: the box in the middle starts full again.
+export const quotaKey = ({ fiveHour, weekly, fiveHourResetsAt: end }) =>
+  `${gaugeKey(fiveHour)}/${gaugeKey(weekly)}${isNil(end) ? '' : `@${end}`}`
 
 // Short text for the Claude Code status line.
 export const statusText = (limits, nowMs) => {

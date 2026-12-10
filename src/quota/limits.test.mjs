@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { limitsFromStatusline, mergeLimits, quotaRemaining, quotaKey, statusText, toSteps, toShownNumber } from './limits.mjs'
+import { limitsFromStatusline, mergeLimits, quotaRemaining, quotaKey, quotaGauges, fiveHourResetsAt, statusText, toSteps, toShownNumber } from './limits.mjs'
 
 const input = {
   model: { display_name: 'Opus' },
@@ -39,18 +39,35 @@ test('quotaRemaining is 100 - used, and 100 after the reset time', () => {
 })
 
 test('quotaKey changes when the bar moves one step or the shown number changes', () => {
-  assert.equal(toSteps(50), 70)
+  assert.equal(toSteps(50), 63)
   assert.equal(toShownNumber(42.9), 42)
   assert.equal(quotaKey({ fiveHour: 50, weekly: 50.2 }), quotaKey({ fiveHour: 50.1, weekly: 50 }))
   assert.notEqual(quotaKey({ fiveHour: 50, weekly: 50 }), quotaKey({ fiveHour: 50.8, weekly: 50 }))
-  // 41.9 and 42.0 are the same bar step (59), but the number goes 41 -> 42.
+  // 41.9 and 42.0 are the same bar step (53), but the number goes 41 -> 42.
   assert.equal(toSteps(41.9), toSteps(42))
   assert.notEqual(quotaKey({ fiveHour: 41.9, weekly: 50 }), quotaKey({ fiveHour: 42, weekly: 50 }))
-  assert.equal(quotaKey({ fiveHour: undefined, weekly: 100 }), '-1:-1/140:100')
+  assert.equal(quotaKey({ fiveHour: undefined, weekly: 100 }), '-1:-1/126:100')
 })
 
 test('statusText shows what is known', () => {
   assert.equal(statusText(limitsFromStatusline(input), 0), '5h 66% left · 7d 88% left')
   assert.equal(statusText({ seven_day: { used: 40 } }, 0), '7d 60% left')
   assert.equal(statusText({}, 0), '')
+})
+
+test('fiveHourResetsAt rounds the window end to the minute', () => {
+  assert.equal(fiveHourResetsAt({ five_hour: { used: 5, resetsAt: 1796900429 } }), 1796900400)
+  assert.equal(fiveHourResetsAt({ five_hour: { used: 5, resetsAt: 1796900431 } }), 1796900460)
+  assert.equal(fiveHourResetsAt({ five_hour: { used: 5 } }), undefined)
+  assert.equal(fiveHourResetsAt(undefined), undefined)
+})
+
+test('quotaGauges adds the window end, and a new window changes the key', () => {
+  const limits = { five_hour: { used: 40, resetsAt: 1796900400 }, seven_day: { used: 10 } }
+  const now = 1796890000 * 1000
+  assert.deepEqual(quotaGauges(limits, now), { fiveHour: 40, weekly: 10, fiveHourResetsAt: 1796900400 })
+  assert.deepEqual(quotaGauges({ seven_day: { used: 10 } }, now), { fiveHour: undefined, weekly: 10 })
+  const next = { ...limits, five_hour: { used: 40, resetsAt: 1796918400 } }
+  assert.notEqual(quotaKey(quotaGauges(limits, now)), quotaKey(quotaGauges(next, now)))
+  assert.equal(quotaKey(quotaGauges(limits, now)), quotaKey(quotaGauges({ ...limits, five_hour: { used: 40, resetsAt: 1796900410 } }, now)))
 })

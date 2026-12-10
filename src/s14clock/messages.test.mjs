@@ -28,3 +28,10 @@ test('show passes a transition, and leaves it out when absent', () => {
   assert.equal(toMessage({ type: 'show', text: 'HI', duration: 0, transition: 'flash' }).payload, '{"text":"HI","duration":0,"transition":"flash"}')
   assert.equal(toMessage({ type: 'show', text: 'HI', duration: 0 }).payload, '{"text":"HI","duration":0}')
 })
+
+test('quota with the 5-hour window end', () => {
+  assert.equal(
+    toMessage({ type: 'quota', fiveHour: 40, weekly: 10, fiveHourResetsAt: 1796900400, duration: 300 }).payload,
+    '{"five_hour":40,"weekly":10,"five_hour_resets_at":1796900400,"duration":300}',
+  )
+})

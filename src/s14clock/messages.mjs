@@ -17,9 +17,14 @@ export const actionToMessage = (base) =>
     ],
     [
       propEq('quota', 'type'),
-      ({ fiveHour, weekly, duration }) => ({
+      ({ fiveHour, weekly, fiveHourResetsAt, duration }) => ({
         topic: `${base}/quota`,
-        payload: JSON.stringify(reject(isNil, { five_hour: percent(fiveHour), weekly: percent(weekly), duration: seconds(duration) })),
+        payload: JSON.stringify(reject(isNil, {
+          five_hour: percent(fiveHour),
+          weekly: percent(weekly),
+          five_hour_resets_at: isNil(fiveHourResetsAt) ? undefined : Math.round(fiveHourResetsAt),
+          duration: seconds(duration),
+        })),
       }),
     ],
     [propEq('clear', 'type'), () => ({ topic: `${base}/clear`, payload: '' })],

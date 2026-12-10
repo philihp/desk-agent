@@ -4,7 +4,7 @@ desk-agent is one program that runs on the Mac at login. It does these tasks:
 
 - **Keyboard clock.** It sends the local time to the GMMK Pro every 15 seconds over Raw HID. The keyboard needs the firmware from [gmmk-philihp-keyboard-firmware](https://github.com/philihp/gmmk-philihp-keyboard-firmware). desk-agent replaces the `host/` program in that repo.
 - **Calendar countdown.** When an event in macOS Calendar starts in 30 minutes or less, the S14Clock shows a countdown, for example `STANDUP IN 12M`. The text changes each minute. At the start time, the clock shows its usual content again.
-- **Claude quota gauges.** The S14Clock shows the used 5-hour quota and the used weekly quota, each as a number and a bar, like a tachometer (see `MQTT.md` in the s14clock repo). The bars grow as you use Claude. `FU` means that you reached the limit.
+- **Claude quota gauges.** The S14Clock shows the used 5-hour quota and the used weekly quota, each as a number and a bar, like a tachometer (see `MQTT.md` in the s14clock repo). The bars grow as you use Claude. `FU` means that you reached the limit. The box in the middle shows the time left in the 5-hour window. desk-agent sends the window end, and the clock counts down from its own time.
 
 ## Rules for the S14Clock display
 
@@ -12,7 +12,7 @@ desk-agent is one program that runs on the Mac at login. It does these tasks:
 2. A countdown stays on the clock until the event starts. If you push the clock button, or press **Clear** in Home Assistant, desk-agent stops the countdown for that event.
 3. desk-agent ignores all-day events and events that you declined.
 4. A message has priority over the quota bar. A message is a text from the **Message** entity in Home Assistant or from the `<base>/show` topic. desk-agent does not replace it.
-5. The quota bar has priority over the time. The bar shows while the quota changed in the last 5 minutes. A change is one step of the bar or more (one segment, 1/140 of a bar), or a change of the number (the whole percent). Each change sends the new bar and starts the 5 minutes again. After 5 minutes without a change, the clock shows the time.
+5. The quota bar has priority over the time. The bar shows while the quota changed in the last 5 minutes. A change is one step of the bar or more (one segment, 1/126 of a bar), or a change of the number (the whole percent), or a new 5-hour window. Each change sends the new bar and starts the 5 minutes again. After 5 minutes without a change, the clock shows the time.
 6. If a message ends in those 5 minutes, the bar shows for the time that remains.
 7. If you push the clock button during the bar, the bar stays off until the next change.
 8. The first quota value after desk-agent starts is not a change.

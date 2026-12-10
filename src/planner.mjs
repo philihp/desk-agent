@@ -20,7 +20,7 @@
 
 import { isNil, includes, append, takeLast, all, isEmpty } from 'ramda'
 import { warningFor } from './calendar/countdown.mjs'
-import { quotaUsed, quotaKey } from './quota/limits.mjs'
+import { quotaUsed, quotaGauges, quotaKey } from './quota/limits.mjs'
 
 export const initialState = Object.freeze({
   mode: undefined,      // 'calendar' | 'quota' | undefined
@@ -80,7 +80,7 @@ const endCalendar = (state) =>
 // Remember the bar steps and the time of their last change.
 const trackQuota = ({ enabled, limits }, nowMs) => (state) => {
   const used = quotaUsed(limits, nowMs)
-  const key = quotaKey(used)
+  const key = quotaKey(quotaGauges(limits, nowMs))
   const known = enabled && !all(isNil, [used.fiveHour, used.weekly])
   const changed = known && !isNil(state.quotaKey) && key !== state.quotaKey
   return known
@@ -102,7 +102,7 @@ const quotaStep = (config, nowMs) => ({ state, actions }) => {
         state: { ...state, mode: 'quota', quotaSentKey: state.quotaKey },
         actions: [
           ...actions,
-          { type: 'quota', ...quotaUsed(config.limits, nowMs), duration: Math.ceil(leftMs / 1000) },
+          { type: 'quota', ...quotaGauges(config.limits, nowMs), duration: Math.ceil(leftMs / 1000) },
         ],
       }
 }
