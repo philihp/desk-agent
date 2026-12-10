@@ -23,3 +23,8 @@ test('clear and unknown actions', () => {
   assert.deepEqual(toMessage({ type: 'clear' }), { topic: 's14clock/ABC123/clear', payload: '' })
   assert.throws(() => toMessage({ type: 'dance' }), /unknown action/)
 })
+
+test('show passes a transition, and leaves it out when absent', () => {
+  assert.equal(toMessage({ type: 'show', text: 'HI', duration: 0, transition: 'flash' }).payload, '{"text":"HI","duration":0,"transition":"flash"}')
+  assert.equal(toMessage({ type: 'show', text: 'HI', duration: 0 }).payload, '{"text":"HI","duration":0}')
+})

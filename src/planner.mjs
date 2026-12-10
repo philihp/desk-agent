@@ -14,7 +14,7 @@
 //      The first value after a start is not a change.
 //
 // Actions:
-//   { type: 'show',  text, duration }      -> <base>/show
+//   { type: 'show',  text, duration, transition? } -> <base>/show
 //   { type: 'quota', fiveHour, weekly, duration } -> <base>/quota
 //   { type: 'clear' }                      -> <base>/clear
 
@@ -34,7 +34,8 @@ export const initialState = Object.freeze({
   messageOn: false,     // the clock reports a message text
 })
 
-const calendarStep = (nowMs) => (state, warning) =>
+// Each new countdown text (once a minute) comes in with a transition, to catch the eye.
+const calendarStep = (nowMs, transition) => (state, warning) =>
   state.mode === 'calendar' && state.shownText === warning.text && state.eventKey === warning.key
     ? { state, actions: [] }
     : {
@@ -46,7 +47,7 @@ const calendarStep = (nowMs) => (state, warning) =>
           quotaSentKey: undefined, // the countdown replaces the bar
           calendarAt: state.mode === 'calendar' && state.eventKey === warning.key ? state.calendarAt : nowMs,
         },
-        actions: [{ type: 'show', text: warning.text, duration: 0 }],
+        actions: [{ type: 'show', text: warning.text, duration: 0, ...(transition ? { transition } : {}) }],
       }
 
 const endCalendar = (state) =>
@@ -92,7 +93,7 @@ export const decide = (before, inputs) => {
   const state = trackQuota({ ...inputs.quota, limits: inputs.limits }, inputs.nowMs)(before)
   const warning = inputs.calendar.enabled ? warningFor(inputs.calendar.warnMinutes, inputs.calendar.calendars)(inputs.events, inputs.nowMs) : undefined
   const active = warning && !includes(warning.key, state.dismissed)
-  if (active) return calendarStep(inputs.nowMs)(state, warning)
+  if (active) return calendarStep(inputs.nowMs, inputs.calendar.transition)(state, warning)
   const afterCalendar = endCalendar(state)
   return inputs.quota.enabled
     ? quotaStep({ ...inputs.quota, limits: inputs.limits }, inputs.nowMs)(afterCalendar)

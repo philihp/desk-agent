@@ -88,7 +88,7 @@ test('agent sends countdown, honors dismissal, then shows the quota bar after a 
   })
 
   const show = await waitFor(messages, (m) => m.topic === `${TOPIC}/show`)
-  assert.deepEqual(JSON.parse(show.payload), { text: 'STANDUP R IN 12M', duration: 0 }, stderr)
+  assert.deepEqual(JSON.parse(show.payload), { text: 'STANDUP R IN 12M', duration: 0, transition: 'flash' }, stderr)   // default transition
 
   // The clock reports ON, then you press the button: OFF. Wait past the grace time.
   await watcher.publishAsync(`${TOPIC}/override`, 'ON')

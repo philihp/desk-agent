@@ -174,3 +174,14 @@ test('calendar off: only the quota bar', () => {
   assert.deepEqual(log[0], [])
   assert.equal(log[1][0].type, 'quota')
 })
+
+test('each countdown text comes with the configured transition', () => {
+  const events = [standup(NOW + 12 * MIN)]
+  const calendar = { enabled: true, warnMinutes: 30, transition: 'flash' }
+  const { log } = run([
+    inputs({ events, calendar }),
+    inputs({ events, calendar, nowMs: NOW + MIN }),
+  ])
+  assert.deepEqual(log[0], [{ type: 'show', text: 'STANDUP IN 12M', duration: 0, transition: 'flash' }])
+  assert.deepEqual(log[1], [{ type: 'show', text: 'STANDUP IN 11M', duration: 0, transition: 'flash' }])
+})

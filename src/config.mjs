@@ -17,6 +17,7 @@ export const DEFAULTS = Object.freeze({
   calendar: {
     enabled: true,
     warnMinutes: 30,
+    transition: 'flash', // none, shutter, shift, drip, flip, flash, spin
     pollSeconds: 60,
     eventsFile: '~/.local/state/desk-agent/events.json',
     calendars: [],

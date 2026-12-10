@@ -10,9 +10,9 @@ export const actionToMessage = (base) =>
   cond([
     [
       propEq('show', 'type'),
-      ({ text, duration }) => ({
+      ({ text, duration, transition }) => ({
         topic: `${base}/show`,
-        payload: JSON.stringify(reject(isNil, { text: text.slice(0, 48), duration: seconds(duration) })),
+        payload: JSON.stringify(reject(isNil, { text: text.slice(0, 48), duration: seconds(duration), transition })),
       }),
     ],
     [

@@ -98,6 +98,7 @@ Claude Code runs the status line command each time its screen changes. It gives 
 | `quota.file` | `~/.local/state/desk-agent/limits.json` | File from the status line hook |
 | `calendar.enabled` | `true` | Countdown on or off |
 | `calendar.warnMinutes` | `30` | Start the countdown this many minutes before an event |
+| `calendar.transition` | `flash` | Transition for each new countdown text: `none`, `shutter`, `shift`, `drip`, `flip`, `flash` or `spin` |
 | `calendar.pollSeconds` | `60` | Time between reads of the events file |
 | `calendar.calendars` | `[]` | Calendar names to use. Empty = all calendars. `~/.local/bin/desk-agent-calendar --list-calendars` prints the names. |
 | `calendar.eventsFile` | `~/.local/state/desk-agent/events.json` | File that DeskAgentCalendar writes |
