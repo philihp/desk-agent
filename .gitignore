@@ -1,2 +1,9 @@
 node_modules/
 .DS_Store
+
+# Local state and secrets. Do not commit these.
+.claude-last-resume
+config.json
+.env*
+*.log
+*.tmp

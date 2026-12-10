@@ -22,5 +22,6 @@
   },
   "devDependencies": {
     "aedes": "^0.51.3"
-  }
+  },
+  "license": "MIT"
 }
