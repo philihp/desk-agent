@@ -3,9 +3,12 @@
 //   - keyboard: sends the time to the GMMK Pro over Raw HID
 //   - s14clock: sends the Claude quota bar and calendar countdowns over MQTT
 // All decisions are in src/planner.mjs. This file only does the I/O and timing.
+//
+// `desk-agent send ...` sends one message to the S14Clock and exits (see
+// src/send/args.mjs). It uses the same config, password and MQTT messages.
 
 import { homedir } from 'node:os'
-import { loadConfig, mqttPassword } from '../src/config.mjs'
+import { loadConfig, mqttPassword, configPath } from '../src/config.mjs'
 import { syncKeyboards } from '../src/keyboard/sync.mjs'
 import { readLimits, writeLimits, limitsWrittenMs } from '../src/quota/store.mjs'
 import { fetchUsageLimits, shouldAskUsageApi, quotaErrorToShow } from '../src/quota/usage-api.mjs'
@@ -13,6 +16,8 @@ import { mergeLimits } from '../src/quota/limits.mjs'
 import { readEventsFile } from '../src/calendar/events-file.mjs'
 import { connectClock } from '../src/s14clock/client.mjs'
 import { decide, initialState, onMessage, onOverride, onReconnect } from '../src/planner.mjs'
+import { sendAction, sendUsage } from '../src/send/args.mjs'
+import { actionToMessage } from '../src/s14clock/messages.mjs'
 
 const log = (message) => console.error(`${new Date().toISOString()} ${message}`)
 
@@ -125,5 +130,31 @@ const startClock = () => {
   log(`s14clock: ${config.s14clock.topic} via ${config.mqtt.url}`)
 }
 
-await startKeyboard().catch((error) => log(`keyboard: ${error.message}`))
-startClock()
+// One message, then exit. Does not start the keyboard or the agent loop.
+const send = async (argv) => {
+  const action = sendAction(argv, { nowMs: Date.now(), limits: readLimits(config.quota.file) })
+  if (!config.s14clock.topic) throw new Error(`set s14clock.topic in ${configPath(process.env, homedir())}`)
+  const { topic, payload } = actionToMessage(config.s14clock.topic)(action)
+  const { default: mqtt } = await import('mqtt')
+  const client = await mqtt.connectAsync(config.mqtt.url, {
+    username: config.mqtt.username,
+    password: mqttPassword(config.mqtt),
+    clientId: `desk-agent-send-${process.pid}`,
+    connectTimeout: 5000,
+    reconnectPeriod: 0,
+  })
+  await client.publishAsync(topic, payload, { qos: 1 })
+  await client.endAsync()
+  console.log(`${topic} ${payload}`)
+}
+
+if (process.argv[2] === 'send') {
+  await send(process.argv.slice(3)).catch((error) => {
+    console.error(error.message)
+    console.error(sendUsage())
+    process.exit(1)
+  })
+} else {
+  await startKeyboard().catch((error) => log(`keyboard: ${error.message}`))
+  startClock()
+}

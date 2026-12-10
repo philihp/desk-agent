@@ -136,17 +136,34 @@ When the source works again, the error stops. When the status line writes new da
 
 The environment variables `DESK_AGENT_MQTT_URL`, `DESK_AGENT_MQTT_USER`, `DESK_AGENT_MQTT_PASS`, `DESK_AGENT_S14_TOPIC` and `DESK_AGENT_CONFIG` replace the file values.
 
+## Send a message by hand
+
+`desk-agent send` sends one message to the S14Clock, then stops. It uses the broker, user, password and topic from your config file. Use it to test the clock.
+
+```sh
+cd ~/work/desk-agent
+node bin/desk-agent.mjs send quota                      # the current gauges, from the quota file
+node bin/desk-agent.mjs send quota --five-hour 40 --weekly 10 --resets-in 150 --duration 60
+node bin/desk-agent.mjs send show "HELLO" --duration 30 --transition spin
+node bin/desk-agent.mjs send clear
+```
+
+- `--resets-in MINUTES` or `--resets-at UNIX_SECONDS` sets the end of the 5-hour window. The box in the middle of the clock shows the time to it.
+- Without `--five-hour` and `--weekly`, the command sends the values that desk-agent has now.
+- The agent that runs in the background can replace your message at its next change.
+
 ## Files
 
 | Path | Contents |
 |---|---|
-| `bin/desk-agent.mjs` | The agent. Timers and I/O only. |
+| `bin/desk-agent.mjs` | The agent. Timers and I/O only. Also `desk-agent send`. |
 | `bin/statusline.mjs` | Claude Code status line hook |
 | `src/planner.mjs` | All decisions for the S14Clock (pure) |
 | `src/calendar/` | Countdown text and calendar filter (pure), and the events file reader |
 | `src/quota/` | Usage limit math (pure) and the limits file |
 | `src/s14clock/` | MQTT messages (pure) and the client |
 | `src/keyboard/` | Raw HID time report (pure) and the sync |
+| `src/send/` | `desk-agent send`: command line to one action (pure) |
 | `calendar/` | DeskAgentCalendar: Swift EventKit agent app, its Info.plist and `build.sh` |
 | `launchd/install.sh` | LaunchAgent installer |
 | `e2e/` | End-to-end test with a real MQTT broker |

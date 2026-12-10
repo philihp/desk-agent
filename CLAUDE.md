@@ -13,6 +13,7 @@ The one desktop program on the owner's Mac. It replaced `host/` in `gmmk-philihp
 
 - `src/planner.mjs` is pure: `decide(state, inputs) -> { state, actions }`, `onOverride`, `onMessage`, `onReconnect`. Put every new display rule here and test it in `planner.test.mjs`.
 - `bin/desk-agent.mjs` holds the only mutable values (`state`, `events`, `calendarAt`). Keep it thin.
+- `desk-agent send ...` (`src/send/args.mjs`, pure) turns a command line into one planner action and sends it with `actionToMessage`, so it tests the same messages as the agent. The owner chose this over making `s14send` (in the s14clock repo) read the desk-agent config: the clock repo stays independent of desk-agent.
 - I/O modules: `keyboard/sync.mjs`, `s14clock/client.mjs`, `calendar/events-file.mjs`, `quota/store.mjs`, `config.mjs` (`loadConfig`, `mqttPassword`).
 - The agent sends nothing while MQTT is offline. After a connect it sends the current screen again.
 
