@@ -98,7 +98,7 @@ Claude Code runs the status line command each time its screen changes. It gives 
 | `calendar.enabled` | `true` | Countdown on or off |
 | `calendar.warnMinutes` | `30` | Start the countdown this many minutes before an event |
 | `calendar.pollSeconds` | `60` | Time between calendar reads |
-| `calendar.calendars` | `[]` | Calendar names to use. Empty = all calendars. |
+| `calendar.calendars` | `[]` | Calendar names to use. Empty = all calendars. `~/.local/bin/desk-agent-calendar --list-calendars` prints the names. |
 | `calendar.helper` | `~/.local/bin/desk-agent-calendar` | Path of the calendar helper |
 
 The environment variables `DESK_AGENT_MQTT_URL`, `DESK_AGENT_MQTT_USER`, `DESK_AGENT_MQTT_PASS`, `DESK_AGENT_S14_TOPIC` and `DESK_AGENT_CONFIG` replace the file values.

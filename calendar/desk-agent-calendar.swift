@@ -3,7 +3,10 @@
 //
 //   desk-agent-calendar <minutes> [calendar title ...]
 //   desk-agent-calendar --request-access
+//   desk-agent-calendar --list-calendars
 //
+// --list-calendars prints each event calendar as { title, account }, sorted.
+// Use the titles in "calendars" in the desk-agent config.
 // Each event: { id, title, start, end, allDay, calendar, status }
 // status is your answer: accepted, declined, tentative, pending, none, other.
 //
@@ -53,8 +56,21 @@ if args.first == "--request-access" {
     exit(0)
 }
 
+if args.first == "--list-calendars" {
+    guard requestAccess(store) else {
+        fail("no calendar access: allow it in System Settings > Privacy & Security > Calendars", 2)
+    }
+    let list: [[String: Any]] = store.calendars(for: .event)
+        .map { ["title": $0.title, "account": $0.source?.title ?? ""] }
+        .sorted { "\($0["account"]!) \($0["title"]!)" < "\($1["account"]!) \($1["title"]!)" }
+    let data = try JSONSerialization.data(withJSONObject: list, options: [.sortedKeys, .prettyPrinted])
+    FileHandle.standardOutput.write(data)
+    FileHandle.standardOutput.write("\n".data(using: .utf8)!)
+    exit(0)
+}
+
 guard let minutes = args.first.flatMap(Int.init), minutes > 0 else {
-    fail("usage: desk-agent-calendar <minutes> [calendar title ...]", 64)
+    fail("usage: desk-agent-calendar <minutes> [calendar title ...] | --list-calendars | --request-access", 64)
 }
 guard requestAccess(store) else {
     fail("no calendar access: allow it in System Settings > Privacy & Security > Calendars", 2)
