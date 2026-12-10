@@ -13,7 +13,7 @@ export const DEFAULTS = Object.freeze({
   keyboard: { enabled: true, syncSeconds: 15 },
   mqtt: { url: 'mqtt://homeassistant.local:1883', username: undefined, password: undefined, passwordCommand: undefined },
   s14clock: { enabled: true, topic: undefined },
-  quota: { enabled: true, showSeconds: 20, everyMinutes: 10, file: '~/.local/state/desk-agent/limits.json' },
+  quota: { enabled: true, activeMinutes: 5, file: '~/.local/state/desk-agent/limits.json' },
   calendar: {
     enabled: true,
     warnMinutes: 30,

@@ -11,9 +11,9 @@ test('defaults with ~ expanded', () => {
 })
 
 test('file values merge deeply over defaults', () => {
-  const c = resolveConfig({ quota: { showSeconds: 0 }, s14clock: { topic: 's14clock/X' } }, {}, '/h')
-  assert.equal(c.quota.showSeconds, 0)
-  assert.equal(c.quota.everyMinutes, 10)
+  const c = resolveConfig({ quota: { enabled: false }, s14clock: { topic: 's14clock/X' } }, {}, '/h')
+  assert.equal(c.quota.enabled, false)
+  assert.equal(c.quota.activeMinutes, 5)
   assert.equal(c.s14clock.topic, 's14clock/X')
 })
 

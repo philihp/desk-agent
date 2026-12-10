@@ -6,6 +6,6 @@
   },
   "s14clock": { "topic": "s14clock/A1B2C3" },
   "keyboard": { "enabled": true, "syncSeconds": 15 },
-  "quota": { "enabled": true, "showSeconds": 20, "everyMinutes": 10 },
+  "quota": { "enabled": true, "activeMinutes": 5 },
   "calendar": { "enabled": true, "warnMinutes": 30, "pollSeconds": 60, "calendars": [] }
 }

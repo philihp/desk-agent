@@ -27,4 +27,5 @@ export const actionToMessage = (base) =>
   ])
 
 export const overrideTopic = (base) => `${base}/override`
+export const messageTopic = (base) => `${base}/message`
 export const statusTopic = (base) => `${base}/status`

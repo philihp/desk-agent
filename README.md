@@ -8,10 +8,14 @@ desk-agent is one program that runs on the Mac at login. It does these tasks:
 
 ## Rules for the S14Clock display
 
-1. A countdown has priority over the quota bar.
+1. A countdown has priority over a message and over the quota bar.
 2. A countdown stays on the clock until the event starts. If you push the clock button, or press **Clear** in Home Assistant, desk-agent stops the countdown for that event.
 3. desk-agent ignores all-day events and events that you declined.
-4. The quota bar shows for 20 seconds when it changes by one step (1/168 of a half, one segment). It also shows every 10 minutes. At other times the clock shows the time.
+4. A message has priority over the quota bar. A message is a text from the **Message** entity in Home Assistant or from the `<base>/show` topic. desk-agent does not replace it.
+5. The quota bar has priority over the time. The bar shows while the quota changed in the last 5 minutes. A change is one step of the bar or more (1/168 of a half, one segment). Each change sends the new bar and starts the 5 minutes again. After 5 minutes without a change, the clock shows the time.
+6. If a message ends in those 5 minutes, the bar shows for the time that remains.
+7. If you push the clock button during the bar, the bar stays off until the next change.
+8. The first quota value after desk-agent starts is not a change.
 
 You can change the times in the configuration file.
 
@@ -87,8 +91,7 @@ Claude Code runs the status line command each time its screen changes. It gives 
 | `keyboard.enabled` | `true` | Keyboard clock on or off |
 | `keyboard.syncSeconds` | `15` | Time between keyboard syncs |
 | `quota.enabled` | `true` | Quota bar on or off |
-| `quota.showSeconds` | `20` | How long the bar stays. `0` = until something else shows. |
-| `quota.everyMinutes` | `10` | Show the bar again after this time |
+| `quota.activeMinutes` | `5` | The bar shows while the quota changed in this time |
 | `quota.file` | `~/.local/state/desk-agent/limits.json` | File from the status line hook |
 | `calendar.enabled` | `true` | Countdown on or off |
 | `calendar.warnMinutes` | `30` | Start the countdown this many minutes before an event |

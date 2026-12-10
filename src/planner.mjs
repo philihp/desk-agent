@@ -5,15 +5,20 @@
 //      It stays until the event starts. The text changes each minute.
 //      If you push the clock button (or press Clear in Home Assistant)
 //      during a countdown, that event is dismissed.
-//   2. Quota bar, for quota.showSeconds, when the bar changes by at least
-//      one step, and again every quota.everyMinutes.
+//   2. A message from another program (the Message entity in Home Assistant,
+//      or <base>/show). The agent does not replace it.
+//   3. Quota bar, while the quota changed by at least one bar step in the
+//      last quota.activeMinutes. Each change sends the new bar and starts
+//      the time again. Then the clock shows the time by itself, because the
+//      bar is sent with the time that remains as its duration.
+//      The first value after a start is not a change.
 //
 // Actions:
 //   { type: 'show',  text, duration }      -> <base>/show
 //   { type: 'quota', fiveHour, weekly, duration } -> <base>/quota
 //   { type: 'clear' }                      -> <base>/clear
 
-import { isNil, includes, append, takeLast, all } from 'ramda'
+import { isNil, includes, append, takeLast, all, isEmpty } from 'ramda'
 import { warningFor } from './calendar/countdown.mjs'
 import { quotaRemaining, quotaKey } from './quota/limits.mjs'
 
@@ -23,8 +28,10 @@ export const initialState = Object.freeze({
   eventKey: undefined,  // event of the countdown on the clock
   calendarAt: undefined, // ms when the countdown started on the clock
   dismissed: [],        // event keys you dismissed
-  quotaKey: undefined,  // bar steps last sent
-  quotaAt: undefined,   // ms of the last bar
+  quotaKey: undefined,  // bar steps last seen
+  quotaChangedAt: undefined, // ms of the last change of the bar steps
+  quotaSentKey: undefined, // bar steps on the clock, sent by us
+  messageOn: false,     // the clock reports a message text
 })
 
 const calendarStep = (nowMs) => (state, warning) =>
@@ -36,6 +43,7 @@ const calendarStep = (nowMs) => (state, warning) =>
           mode: 'calendar',
           shownText: warning.text,
           eventKey: warning.key,
+          quotaSentKey: undefined, // the countdown replaces the bar
           calendarAt: state.mode === 'calendar' && state.eventKey === warning.key ? state.calendarAt : nowMs,
         },
         actions: [{ type: 'show', text: warning.text, duration: 0 }],
@@ -49,22 +57,39 @@ const endCalendar = (state) =>
       }
     : { state, actions: [] }
 
-const quotaStep = (config, nowMs) => ({ state, actions }) => {
-  const remaining = quotaRemaining(config.limits, nowMs)
+// Remember the bar steps and the time of their last change.
+const trackQuota = ({ enabled, limits }, nowMs) => (state) => {
+  const remaining = quotaRemaining(limits, nowMs)
   const key = quotaKey(remaining)
-  const known = !all(isNil, [remaining.fiveHour, remaining.weekly])
-  const changed = key !== state.quotaKey
-  const stale = isNil(state.quotaAt) || nowMs - state.quotaAt >= config.everyMinutes * 60000
-  return known && (changed || stale)
-    ? {
-        state: { ...state, mode: 'quota', quotaKey: key, quotaAt: nowMs },
-        actions: [...actions, { type: 'quota', ...remaining, duration: config.showSeconds }],
-      }
-    : { state, actions }
+  const known = enabled && !all(isNil, [remaining.fiveHour, remaining.weekly])
+  const changed = known && !isNil(state.quotaKey) && key !== state.quotaKey
+  return known
+    ? { ...state, quotaKey: key, quotaChangedAt: changed ? nowMs : state.quotaChangedAt }
+    : state
 }
 
-// inputs: { nowMs, events, limits, calendar: { enabled, warnMinutes }, quota: { enabled, showSeconds, everyMinutes } }
-export const decide = (state, inputs) => {
+const activeMsLeft = (state, activeMinutes, nowMs) =>
+  isNil(state.quotaChangedAt) ? 0 : state.quotaChangedAt + activeMinutes * 60000 - nowMs
+
+const quotaStep = (config, nowMs) => ({ state, actions }) => {
+  const leftMs = activeMsLeft(state, config.activeMinutes, nowMs)
+  if (leftMs <= 0) {
+    return { state: { ...state, mode: state.mode === 'quota' ? undefined : state.mode, quotaSentKey: undefined }, actions }
+  }
+  return state.messageOn || state.quotaKey === state.quotaSentKey
+    ? { state, actions }
+    : {
+        state: { ...state, mode: 'quota', quotaSentKey: state.quotaKey },
+        actions: [
+          ...actions,
+          { type: 'quota', ...quotaRemaining(config.limits, nowMs), duration: Math.ceil(leftMs / 1000) },
+        ],
+      }
+}
+
+// inputs: { nowMs, events, limits, calendar: { enabled, warnMinutes }, quota: { enabled, activeMinutes } }
+export const decide = (before, inputs) => {
+  const state = trackQuota({ ...inputs.quota, limits: inputs.limits }, inputs.nowMs)(before)
   const warning = inputs.calendar.enabled ? warningFor(inputs.calendar.warnMinutes)(inputs.events, inputs.nowMs) : undefined
   const active = warning && !includes(warning.key, state.dismissed)
   if (active) return calendarStep(inputs.nowMs)(state, warning)
@@ -73,6 +98,14 @@ export const decide = (state, inputs) => {
     ? quotaStep({ ...inputs.quota, limits: inputs.limits }, inputs.nowMs)(afterCalendar)
     : afterCalendar
 }
+
+// The clock reports its message text (<base>/message). The text is empty
+// while the clock shows the time or the bar. A text replaces the bar, so the
+// bar is sent again after the message ends, if the quota is still active.
+export const onMessage = (state, text) =>
+  isEmpty(text)
+    ? { ...state, messageOn: false }
+    : { ...state, messageOn: true, quotaSentKey: undefined }
 
 // The clock reports its "override" sensor. OFF during our countdown means
 // that you cleared it on the clock or in Home Assistant: dismiss that event.
@@ -93,4 +126,4 @@ export const onOverride = (state, isOn, nowMs) =>
     : state
 
 // After a reconnect, send the current screen again.
-export const onReconnect = (state) => ({ ...state, shownText: undefined, quotaKey: undefined, quotaAt: undefined })
+export const onReconnect = (state) => ({ ...state, shownText: undefined, quotaSentKey: undefined })

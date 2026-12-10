@@ -27,7 +27,7 @@ const waitFor = (messages, predicate, ms = 15000) =>
     check()
   })
 
-test('agent sends countdown, honors dismissal, then shows the quota bar', async (t) => {
+test('agent sends countdown, honors dismissal, then shows the quota bar after a change and after a message', async (t) => {
   const broker = aedes.createBroker()
   const server = createServer(broker.handle)
   server.listen(0)
@@ -42,19 +42,20 @@ test('agent sends countdown, honors dismissal, then shows the quota bar', async 
     mqtt: { url },
     s14clock: { topic: TOPIC },
     keyboard: { enabled: false },
-    quota: { file: limitsFile, showSeconds: 20, everyMinutes: 10 },
+    quota: { file: limitsFile, activeMinutes: 5 },
     calendar: { helper: join(ROOT, 'e2e', 'fake-calendar.mjs'), pollSeconds: 1 },
   }))
   const fakeStart = new Date(Date.now() + 12 * 60000 - 5000).toISOString()
   const env = { ...process.env, DESK_AGENT_CONFIG: configFile, FAKE_START: fakeStart }
 
   // The status line hook saves the limits and prints a line.
-  const line = execFileSync(join(ROOT, 'bin', 'statusline.mjs'), {
-    env,
-    input: JSON.stringify({ model: { display_name: 'Opus' }, rate_limits: { five_hour: { used_percentage: 83.33 }, seven_day: { used_percentage: 50 } } }),
-    encoding: 'utf8',
-  })
-  assert.equal(line, 'Opus | 5h 17% left · 7d 50% left\n')
+  const statusline = (fiveHourUsed) =>
+    execFileSync(join(ROOT, 'bin', 'statusline.mjs'), {
+      env,
+      input: JSON.stringify({ model: { display_name: 'Opus' }, rate_limits: { five_hour: { used_percentage: fiveHourUsed }, seven_day: { used_percentage: 50 } } }),
+      encoding: 'utf8',
+    })
+  assert.equal(statusline(83.33), 'Opus | 5h 17% left · 7d 50% left\n')
 
   const watcher = await mqtt.connectAsync(url)
   const messages = []
@@ -79,7 +80,18 @@ test('agent sends countdown, honors dismissal, then shows the quota bar', async 
   await new Promise((r) => setTimeout(r, 5200))
   await watcher.publishAsync(`${TOPIC}/override`, 'OFF')
 
+  // A message is on the clock. The quota changes: the agent does not send the bar.
+  await watcher.publishAsync(`${TOPIC}/message`, 'HELLO')
+  await new Promise((r) => setTimeout(r, 500))
+  statusline(90)
+  await new Promise((r) => setTimeout(r, 1500))
+  assert.equal(messages.filter((m) => m.topic === `${TOPIC}/quota`).length, 0, 'no bar during a message')
+
+  // The message ends: the bar shows for the remaining part of the 5 minutes.
+  await watcher.publishAsync(`${TOPIC}/message`, '')
   const quota = await waitFor(messages, (m) => m.topic === `${TOPIC}/quota`)
-  assert.deepEqual(JSON.parse(quota.payload), { five_hour: 16.67, weekly: 50, duration: 20 })
+  const { duration, ...values } = JSON.parse(quota.payload)
+  assert.deepEqual(values, { five_hour: 10, weekly: 50 })
+  assert.ok(duration > 290 && duration <= 300, `duration ${duration}`)
   assert.equal(messages.filter((m) => m.topic === `${TOPIC}/show`).length, 1, 'no new countdown after dismissal')
 })

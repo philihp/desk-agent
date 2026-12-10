@@ -11,7 +11,7 @@ The one desktop program on the owner's Mac. It replaced `host/` in `gmmk-philihp
 
 ## Design
 
-- `src/planner.mjs` is pure: `decide(state, inputs) -> { state, actions }`, `onOverride`, `onReconnect`. Put every new display rule here and test it in `planner.test.mjs`.
+- `src/planner.mjs` is pure: `decide(state, inputs) -> { state, actions }`, `onOverride`, `onMessage`, `onReconnect`. Put every new display rule here and test it in `planner.test.mjs`.
 - `bin/desk-agent.mjs` holds the only mutable values (`state`, `events`, `calendarAt`). Keep it thin.
 - I/O modules: `keyboard/sync.mjs`, `s14clock/client.mjs`, `calendar/eventkit.mjs`, `quota/store.mjs`, `config.mjs` (`loadConfig`, `mqttPassword`).
 - The agent sends nothing while MQTT is offline. After a connect it sends the current screen again.
@@ -21,8 +21,10 @@ The one desktop program on the owner's Mac. It replaced `host/` in `gmmk-philihp
 - Quota source: the Claude Code status line JSON (`rate_limits.five_hour/seven_day`, documented). We do not use the undocumented usage API with the Keychain token.
 - Values on the clock are percent **remaining** (100 − used). After `resets_at`, a half is 100 %.
 - Calendar: macOS Calendar through a Swift EventKit helper, chosen by the owner. The helper has an embedded Info.plist for the privacy text, and an ad-hoc signature.
+- Quota bar (owner's request, 2026-12-10): the bar shows while the quota changed in the last 5 minutes (`quota.activeMinutes`). It has priority over the time, but not over a message. The agent knows about a message from `<base>/message`: the firmware publishes the text there, and an empty text during the bar or the time. `<base>/override` is ON for the bar too, so it cannot tell the two apart.
+- The bar is sent with `duration` = the time that remains of the 5 minutes. The clock ends the bar by itself. The agent never sends `clear` for the bar, so it cannot remove a message of another program.
 - Countdown: starts at ≤ 30 minutes (owner's request), changes each minute (`IN 12M`), ends at the start time. Text: upper case ASCII, no `~` or `%` (token characters on the clock), at most 24 characters.
-- Choices that the owner did not specify (ask before you change them): the quota bar shows for 20 s on each change of one bar step and every 10 min; the clock button or Clear dismisses the countdown for that event; an OFF in the first 5 s of a countdown does not dismiss it; all-day and declined events are ignored.
+- Choices that the owner did not specify (ask before you change them): a quota change is one bar step (1/168 of a half); the first quota value after a start is not a change; a window that resets (back to 100 %) is a change; a bar that the owner clears stays off until the next change; the clock button or Clear dismisses the countdown for that event; an OFF in the first 5 s of a countdown does not dismiss it; all-day and declined events are ignored.
 - The event key is `id@start`, because recurring events share one id.
 
 ## Not tested yet

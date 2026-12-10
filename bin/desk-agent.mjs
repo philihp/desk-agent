@@ -10,7 +10,7 @@ import { syncKeyboards } from '../src/keyboard/sync.mjs'
 import { readLimits } from '../src/quota/store.mjs'
 import { fetchEvents } from '../src/calendar/eventkit.mjs'
 import { connectClock } from '../src/s14clock/client.mjs'
-import { decide, initialState, onOverride, onReconnect } from '../src/planner.mjs'
+import { decide, initialState, onMessage, onOverride, onReconnect } from '../src/planner.mjs'
 
 const log = (message) => console.error(`${new Date().toISOString()} ${message}`)
 
@@ -46,6 +46,7 @@ const startClock = () => {
     log,
     onConnect: () => { state = onReconnect(state) },
     onOverride: (isOn) => { state = onOverride(state, isOn, Date.now()) },
+    onMessage: (text) => { state = onMessage(state, text) },
   })
 
   const refreshCalendar = async (nowMs) => {
