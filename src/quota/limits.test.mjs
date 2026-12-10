@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { limitsFromStatusline, mergeLimits, quotaRemaining, quotaKey, statusText, toSteps } from './limits.mjs'
+import { limitsFromStatusline, mergeLimits, quotaRemaining, quotaKey, statusText, toSteps, toShownNumber } from './limits.mjs'
 
 const input = {
   model: { display_name: 'Opus' },
@@ -38,11 +38,15 @@ test('quotaRemaining is 100 - used, and 100 after the reset time', () => {
   assert.deepEqual(quotaRemaining({}, 0), { fiveHour: undefined, weekly: undefined })
 })
 
-test('quotaKey changes only when the bar changes by one step', () => {
-  assert.equal(toSteps(50), 84)
+test('quotaKey changes when the bar moves one step or the shown number changes', () => {
+  assert.equal(toSteps(50), 70)
+  assert.equal(toShownNumber(42.9), 42)
   assert.equal(quotaKey({ fiveHour: 50, weekly: 50.2 }), quotaKey({ fiveHour: 50.1, weekly: 50 }))
-  assert.notEqual(quotaKey({ fiveHour: 50, weekly: 50 }), quotaKey({ fiveHour: 50.6, weekly: 50 }))
-  assert.equal(quotaKey({ fiveHour: undefined, weekly: 100 }), '-1/168')
+  assert.notEqual(quotaKey({ fiveHour: 50, weekly: 50 }), quotaKey({ fiveHour: 50.8, weekly: 50 }))
+  // 41.9 and 42.0 are the same bar step (59), but the number goes 41 -> 42.
+  assert.equal(toSteps(41.9), toSteps(42))
+  assert.notEqual(quotaKey({ fiveHour: 41.9, weekly: 50 }), quotaKey({ fiveHour: 42, weekly: 50 }))
+  assert.equal(quotaKey({ fiveHour: undefined, weekly: 100 }), '-1:-1/140:100')
 })
 
 test('statusText shows what is known', () => {

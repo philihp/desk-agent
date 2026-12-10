@@ -43,12 +43,15 @@ export const quotaRemaining = (limits, nowMs) => ({
   weekly: remainingIn(nowMs)(propOr(undefined, 'seven_day', limits)),
 })
 
-// Bar steps for one half of the S14Clock (12 digits x 14 segments).
-// if a change is big enough to show on the clock.
-export const BAR_STEPS = 168
+// What the S14Clock shows for one gauge: a bar of 10 digits x 14 segments,
+// and the percent rounded down. A change in either one is worth showing.
+export const BAR_STEPS = 140
 export const toSteps = (pct) => (isNil(pct) ? -1 : Math.round((clamp(0, 100, pct) * BAR_STEPS) / 100))
+export const toShownNumber = (pct) => (isNil(pct) ? -1 : Math.floor(clamp(0, 100, pct)))
 
-export const quotaKey = ({ fiveHour, weekly }) => `${toSteps(fiveHour)}/${toSteps(weekly)}`
+const gaugeKey = (pct) => `${toSteps(pct)}:${toShownNumber(pct)}`
+
+export const quotaKey = ({ fiveHour, weekly }) => `${gaugeKey(fiveHour)}/${gaugeKey(weekly)}`
 
 // Short text for the Claude Code status line.
 export const statusText = (limits, nowMs) => {

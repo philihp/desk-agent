@@ -48,9 +48,16 @@ test('a quota change shows the bar for activeMinutes; each change starts the tim
   assert.deepEqual(log[4], [])
 })
 
-test('a change smaller than one bar step is not a change', () => {
-  const { log } = run([inputs(), inputs({ nowMs: NOW + MIN, limits: used(50.1) })])
+test('a change that moves neither the bar nor the number is not a change', () => {
+  // remaining 49.8 % -> 49.7 %: bar step 70 both times, number 49 both times
+  const { log } = run([inputs({ limits: used(50.2) }), inputs({ nowMs: NOW + MIN, limits: used(50.3) })])
   assert.deepEqual(log[1], [])
+})
+
+test('a change of the shown number alone is a change', () => {
+  // remaining 50 % -> 49.9 %: same bar step (70), but the number goes 50 -> 49
+  const { log } = run([inputs(), inputs({ nowMs: NOW + MIN, limits: used(50.1) })])
+  assert.equal(log[1][0].type, 'quota')
 })
 
 test('a change of the weekly quota also shows the bar', () => {
