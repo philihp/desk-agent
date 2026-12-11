@@ -8,11 +8,11 @@ desk-agent is one program that runs on the Mac at login. It does these tasks:
 
 ## Rules for the S14Clock display
 
-1. A countdown has priority over a message and over the quota bar.
+1. A countdown has priority over a quota error, a message and the quota bar.
 2. A countdown stays on the clock until the event starts. If you push the clock button, or press **Clear** in Home Assistant, desk-agent stops the countdown for that event.
 3. desk-agent ignores all-day events and events that you declined.
 4. A message has priority over the quota bar. A message is a text from the **Message** entity in Home Assistant or from the `<base>/show` topic. desk-agent does not replace it.
-5. The quota bar has priority over the time and over a quota error. The bar shows:
+5. The quota bar has priority over the time. The bar shows:
    - while you use the Claude desktop app, and for 5 minutes after that. "Use" means that the app is in front, and that you used the keyboard or the mouse in the last 2 minutes.
    - for 5 minutes after the quota changes. A change is one step of the bar or more (one segment, 1/126 of a bar), or a change of the number (the whole percent), or a new 5-hour window.
 
@@ -20,7 +20,7 @@ desk-agent is one program that runs on the Mac at login. It does these tasks:
 6. If a message ends while the bar is active, the bar shows for the time that remains.
 7. If you push the clock button during the bar, the bar stays off until the next quota change, also while you use the app.
 8. The first quota value after desk-agent starts is not a change. But if you use the app at that time, the bar shows.
-9. A quota error (`QUOTA ERR Q1` to `Q5`, see below) shows for 60 seconds, and again every 30 minutes while it continues. It waits until the quota bar ends, and a countdown has priority over it.
+9. A quota error (`QUOTA ERR Q1` to `Q5`, see below) stays on the clock while the error continues. It replaces the quota bar, because the bar then shows old values. If you clear the error, it comes back. A message from another program can replace the error; the error comes back when that message ends. When the error stops, the clock shows the time or the bar again.
 
 You can change the times in the configuration file.
 
@@ -93,7 +93,7 @@ Rules:
 
 ## Quota errors on the clock
 
-When desk-agent uses the usage endpoint and the endpoint fails, the clock shows `QUOTA ERR` and a code, for example `QUOTA ERR Q4`. The message stays for 60 seconds. It comes back every 30 minutes while the error continues. The countdown for an event has priority.
+When desk-agent uses the usage endpoint and the endpoint fails, the clock shows `QUOTA ERR` and a code, for example `QUOTA ERR Q4`. The message stays on the clock until the error stops. The countdown for an event has priority; after the countdown, the error comes back.
 
 The log has the details:
 
@@ -104,12 +104,37 @@ grep 'quota:' ~/Library/Logs/com.philihp.desk-agent.log | tail -5
 | Code | Problem | What to do |
 |---|---|---|
 | `Q1` | There is no Claude Code token in the Keychain, or desk-agent cannot read it. | 1. Do this command: `security find-generic-password -s "Claude Code-credentials"`. If it finds no item, start `claude` in a terminal and sign in with `/login`. 2. If you clicked **Deny** when macOS asked about the Keychain, open **Keychain Access**, find `Claude Code-credentials`, open **Access Control**, and add `/usr/bin/security`. Or delete the item and sign in to Claude Code again. |
-| `Q2` | The Claude Code token expired. | Use Claude Code one time (in the desktop app or in a terminal). Claude Code gets a new token. desk-agent tries again in 3 minutes or less. |
+| `Q2` | The Claude Code token expired. | desk-agent renews it by itself (see **Token renewal** below). It runs Claude Code one time, at most one time in 6 hours. If the error continues, use Claude Code one time (in the desktop app or in a terminal). Claude Code gets a new token. desk-agent tries again in 3 minutes or less. |
 | `Q3` | The endpoint refused the token (HTTP 401 or 403). | Sign in again: start `claude` in a terminal and do `/login`. If the error continues after you sign in, Anthropic possibly changed the endpoint. Then do the steps for `Q4`. |
 | `Q4` | The endpoint changed or is gone (another HTTP error, or an answer without `five_hour` and `seven_day`). | The log shows the HTTP status. Look for news about `api/oauth/usage` (for example, in the issues of open-source Claude Code status line tools). Then update `src/quota/usage-api.mjs`. Until then, you can turn the endpoint off: set `"usageApi": { "enabled": false }` in `quota` in the configuration file, and restart desk-agent. Then the quota comes only from the terminal status line, and the error stops. |
 | `Q5` | desk-agent cannot connect to the endpoint. | Make sure that the Mac is online. If you use a firewall or a VPN that controls apps (for example, Little Snitch), let `node` connect to `api.anthropic.com`. |
 
 When the source works again, the error stops. When the status line writes new data, the error also stops, because desk-agent then does not use the endpoint.
+
+### Token renewal
+
+The Claude Code token expires after some hours. Only Claude Code can renew it, when you use Claude Code. desk-agent does not read the refresh token and does not write the Keychain item.
+
+When the usage endpoint gives `Q2` (the token expired), desk-agent runs Claude Code one time:
+
+```sh
+claude -p "Reply with OK." --model haiku --max-turns 1
+```
+
+Claude Code renews its token before it sends this short prompt. Then desk-agent asks the usage endpoint again, and the error stops. The prompt uses a very small part of your quota.
+
+Safeguard: desk-agent makes this attempt at most one time in 6 hours. It writes the time of the attempt to `~/.local/state/desk-agent/renew.json` before the run, so a restart or a crash cannot cause a second run. A run that takes more than 120 seconds is stopped.
+
+desk-agent looks for `claude` in `~/.local/bin`, `~/.claude/local`, `/opt/homebrew/bin` and `/usr/local/bin`. If your `claude` is in a different folder, set `quota.renew.command` in the configuration file.
+
+To turn this off, set `"renew": { "enabled": false }` in `quota` in the configuration file. To change the safeguard, set `quota.renew.minHours`.
+
+The log shows each attempt:
+
+```sh
+grep 'renew:' ~/Library/Logs/com.philihp.desk-agent.log | tail -5
+```
+
 
 ## Configuration
 

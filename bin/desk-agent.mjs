@@ -13,6 +13,7 @@ import { syncKeyboards } from '../src/keyboard/sync.mjs'
 import { readLimits, writeLimits, limitsWrittenMs } from '../src/quota/store.mjs'
 import { fetchUsageLimits, shouldAskUsageApi, quotaErrorToShow } from '../src/quota/usage-api.mjs'
 import { mergeLimits } from '../src/quota/limits.mjs'
+import { shouldRenew, nextAttemptMs, readLastAttempt, writeLastAttempt, locateClaude, runClaude } from '../src/quota/renew.mjs'
 import { readEventsFile } from '../src/calendar/events-file.mjs'
 import { readActivity, claudeInUse } from '../src/activity/claude-app.mjs'
 import { connectClock } from '../src/s14clock/client.mjs'
@@ -77,7 +78,7 @@ const startClock = () => {
     log,
     onConnect: () => { state = onReconnect(state) },
     onOverride: (isOn) => { state = onOverride(state, isOn, Date.now()) },
-    onMessage: (text) => { state = onMessage(state, text) },
+    onMessage: (text) => { state = onMessage(state, text, Date.now()) },
   })
 
   // The DeskAgentCalendar app writes the events file each minute (see
@@ -108,6 +109,32 @@ const startClock = () => {
     usageApiCode = result.code
   }
 
+  // When the token has expired (Q2), run Claude Code one time so that it
+  // renews its own token (src/quota/renew.mjs). At most one attempt each
+  // renew.minHours. The attempt time is written before the run, so a crash
+  // or a restart cannot cause a second run. The run does not block the loop.
+  let renewing = false
+  const renewToken = (nowMs) => {
+    const renew = config.quota.renew
+    const lastAttemptMs = readLastAttempt(renew.stateFile)
+    if (!config.quota.enabled || !shouldRenew({ code: usageApiCode, nowMs, lastAttemptMs, running: renewing }, renew)) return
+    writeLastAttempt(renew.stateFile, nowMs)
+    const next = new Date(nextAttemptMs(nowMs, renew.minHours)).toISOString()
+    const command = locateClaude(homedir(), renew.command)
+    if (!command) {
+      log(`quota: renew: no claude command found; set quota.renew.command in the config file. Next attempt after ${next}`)
+      return
+    }
+    renewing = true
+    log(`quota: renew: token expired; running ${command} one time so that Claude Code renews it`)
+    runClaude({ command, args: renew.args, timeoutSeconds: renew.timeoutSeconds })
+      .then((result) => {
+        log(result.ok ? 'quota: renew: Claude Code ran; asking the usage endpoint again' : `quota: renew: failed (${result.error}). Next attempt after ${next}`)
+        usageApiAt = undefined // ask the endpoint again at the next tick
+      })
+      .finally(() => { renewing = false })
+  }
+
   const appInUse = claudeInUse(config.quota.claudeApp)
   let wasActive = false
   const readClaudeActive = async () => {
@@ -123,6 +150,7 @@ const startClock = () => {
     refreshCalendar(nowMs)
     const claudeActive = await readClaudeActive()
     await refreshQuotaFromApi(nowMs, claudeActive)
+    renewToken(nowMs)
     if (!clock.isConnected()) return
     const result = decide(state, {
       nowMs,

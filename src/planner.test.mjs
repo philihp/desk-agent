@@ -186,35 +186,90 @@ test('each countdown text comes with the configured transition', () => {
   assert.deepEqual(log[1], [{ type: 'show', text: 'STANDUP IN 11M', duration: 0, transition: 'flash' }])
 })
 
-test('a quota error shows once, again after 30 minutes, and the countdown wins over it', () => {
+const err = (code) => ({ type: 'show', text: `QUOTA ERR ${code}`, duration: 0 })
+
+test('a quota error stays on the clock while it continues', () => {
   const quota = { enabled: false }
-  const first = decide(initialState, inputs({ quota, quotaError: 'Q4' }))
-  assert.deepEqual(first.actions, [{ type: 'show', text: 'QUOTA ERR Q4', duration: 60 }])
-  assert.deepEqual(decide(first.state, inputs({ quota, quotaError: 'Q4', nowMs: NOW + 10 * MIN })).actions, [])
-  assert.deepEqual(decide(first.state, inputs({ quota, quotaError: 'Q4', nowMs: NOW + 30 * MIN })).actions, [{ type: 'show', text: 'QUOTA ERR Q4', duration: 60 }])
-  // a new code shows at once
-  assert.deepEqual(decide(first.state, inputs({ quota, quotaError: 'Q2', nowMs: NOW + MIN })).actions, [{ type: 'show', text: 'QUOTA ERR Q2', duration: 60 }])
-  // the countdown has priority
-  const countdown = decide(initialState, inputs({ quota, quotaError: 'Q4', events: [standup(NOW + 5 * MIN)] }))
-  assert.equal(countdown.actions[0].text, 'STANDUP IN 5M')
+  const { log } = run([
+    inputs({ quota, quotaError: 'Q2' }),
+    inputs({ quota, quotaError: 'Q2', nowMs: NOW + 10 * MIN }),
+    inputs({ quota, quotaError: 'Q2', nowMs: NOW + 90 * MIN }),
+  ])
+  assert.deepEqual(log, [[err('Q2')], [], []])
 })
 
-test('when the error goes away, it can show again later', () => {
+test('a new error code replaces the old one at once', () => {
   const quota = { enabled: false }
-  const first = decide(initialState, inputs({ quota, quotaError: 'Q4' }))
-  const cleared = decide(first.state, inputs({ quota, nowMs: NOW + MIN }))
-  assert.equal(cleared.state.errorCode, undefined)
-  assert.equal(decide(cleared.state, inputs({ quota, quotaError: 'Q4', nowMs: NOW + 2 * MIN })).actions.length, 1)
+  const { log } = run([inputs({ quota, quotaError: 'Q2' }), inputs({ quota, quotaError: 'Q3', nowMs: NOW + MIN })])
+  assert.deepEqual(log[1], [err('Q3')])
 })
 
-test('a quota error waits while the gauges show, then shows', () => {
+test('when the error stops, the clock is cleared, and a new error shows again', () => {
+  const quota = { enabled: false }
+  const { log, state } = run([inputs({ quota, quotaError: 'Q4' }), inputs({ quota, nowMs: NOW + MIN })])
+  assert.deepEqual(log[1], [{ type: 'clear' }])
+  assert.equal(state.errorCode, undefined)
+  assert.equal(state.mode, undefined)
+  assert.deepEqual(decide(state, inputs({ quota, quotaError: 'Q4', nowMs: NOW + 2 * MIN })).actions, [err('Q4')])
+})
+
+test('the countdown has priority; after it, the error comes back', () => {
+  const events = [standup(NOW + 5 * MIN)]
+  const { log } = run([
+    inputs({ quotaError: 'Q2' }),
+    inputs({ quotaError: 'Q2', events, nowMs: NOW + MIN }),
+    inputs({ quotaError: 'Q2', events, nowMs: NOW + 5 * MIN }),
+  ])
+  assert.deepEqual(log[0], [err('Q2')])
+  assert.equal(log[1][0].text, 'STANDUP IN 4M')
+  assert.deepEqual(log[2], [{ type: 'clear' }, err('Q2')])
+})
+
+test('a quota error replaces the gauges, and the gauges do not come while it continues', () => {
   const start = decide(initialState, inputs())
   const bar = decide(start.state, inputs({ nowMs: NOW + MIN, limits: used(60) }))
   assert.equal(bar.actions[0].type, 'quota')
-  const during = decide(bar.state, inputs({ nowMs: NOW + 2 * MIN, limits: used(60), quotaError: 'Q5' }))
-  assert.deepEqual(during.actions, [])
-  const after = decide(during.state, inputs({ nowMs: NOW + 7 * MIN, limits: used(60), quotaError: 'Q5' }))
-  assert.deepEqual(after.actions, [{ type: 'show', text: 'QUOTA ERR Q5', duration: 60 }])
+  const { log } = run([
+    inputs({ nowMs: NOW + 2 * MIN, limits: used(60), quotaError: 'Q5' }),
+    inputs({ nowMs: NOW + 3 * MIN, limits: used(70), quotaError: 'Q5', claudeActive: true }),
+  ], bar.state)
+  assert.deepEqual(log, [[err('Q5')], []])
+})
+
+test('when the error stops while the app is in use, the gauges come back', () => {
+  const { log } = run([
+    inputs({ claudeActive: true, quotaError: 'Q2' }),
+    inputs({ claudeActive: true, nowMs: NOW + MIN }),
+  ])
+  assert.deepEqual(log[0], [err('Q2')])
+  assert.deepEqual(log[1], [{ type: 'clear' }, { type: 'quota', fiveHour: 50, weekly: 25, duration: 300 }])
+})
+
+test('if you clear the error, it comes back', () => {
+  const first = decide(initialState, inputs({ quotaError: 'Q2' }))
+  const echoed = onMessage(first.state, 'QUOTA ERR Q2', NOW + 1000)
+  assert.deepEqual(decide(echoed, inputs({ quotaError: 'Q2', nowMs: NOW + MIN })).actions, [])
+  const cleared = onMessage(echoed, '', NOW + 2 * MIN)
+  assert.deepEqual(decide(cleared, inputs({ quotaError: 'Q2', nowMs: NOW + 2 * MIN + 5000 })).actions, [err('Q2')])
+})
+
+test('an old empty report just after the error is sent does not count', () => {
+  const first = decide(initialState, inputs({ quotaError: 'Q2' }))
+  const stale = onMessage(first.state, '', NOW + 1000)
+  assert.deepEqual(decide(stale, inputs({ quotaError: 'Q2', nowMs: NOW + 5000 })).actions, [])
+})
+
+test('a message from another program is not replaced; the error comes back after it', () => {
+  const first = decide(initialState, inputs({ quotaError: 'Q2' }))
+  const other = onMessage(first.state, 'HELLO', NOW + MIN)
+  assert.deepEqual(decide(other, inputs({ quotaError: 'Q2', nowMs: NOW + 2 * MIN })).actions, [])
+  const ended = onMessage(other, '', NOW + 3 * MIN)
+  assert.deepEqual(decide(ended, inputs({ quotaError: 'Q2', nowMs: NOW + 3 * MIN })).actions, [err('Q2')])
+})
+
+test('after a reconnect, the error is sent again', () => {
+  const first = decide(initialState, inputs({ quotaError: 'Q2' }))
+  assert.deepEqual(decide(onReconnect(first.state), inputs({ quotaError: 'Q2', nowMs: NOW + MIN })).actions, [err('Q2')])
 })
 
 test('while the Claude app is in use, the gauges show, also for the first value after a start', () => {

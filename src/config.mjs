@@ -24,6 +24,18 @@ export const DEFAULTS = Object.freeze({
     // Undocumented endpoint: see src/quota/usage-api.mjs.
     // While you use the Claude app, the endpoint is asked each activeEverySeconds.
     usageApi: { enabled: true, olderThanSeconds: 120, everySeconds: 180, activeEverySeconds: 60, keychainService: 'Claude Code-credentials' },
+    // When the token has expired (Q2), run Claude Code one time so that it
+    // renews its own token. At most one attempt each minHours, also over
+    // restarts (stateFile). command: path of claude; undefined = the usual places.
+    // See src/quota/renew.mjs.
+    renew: {
+      enabled: true,
+      minHours: 6,
+      command: undefined,
+      args: ['-p', 'Reply with OK.', '--model', 'haiku', '--max-turns', '1'],
+      timeoutSeconds: 120,
+      stateFile: '~/.local/state/desk-agent/renew.json',
+    },
   },
   calendar: {
     enabled: true,
@@ -41,7 +53,7 @@ export const expandHome = (home) => when(is(String), replace(/^~(?=$|\/)/, home)
 export const resolveConfig = (fileJson, env, home) =>
   evolve(
     {
-      quota: { file: expandHome(home) },
+      quota: { file: expandHome(home), renew: { stateFile: expandHome(home), command: expandHome(home) } },
       calendar: { eventsFile: expandHome(home) },
     },
     mergeDeepRight(DEFAULTS, {

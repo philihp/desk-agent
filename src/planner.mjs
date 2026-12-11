@@ -5,13 +5,18 @@
 //      It stays until the event starts. The text changes each minute.
 //      If you push the clock button (or press Clear in Home Assistant)
 //      during a countdown, that event is dismissed.
-//   2. A message from another program (the Message entity in Home Assistant,
+//   2. A quota error (QUOTA ERR Q1 to Q5). It stays on the clock while the
+//      error continues, because the gauges then show old values. If you
+//      clear it, or another message ends, it comes back. A message from
+//      another program that replaces it is not replaced; the error comes
+//      back when that message ends. When the error stops, the clock is cleared.
+//   3. A message from another program (the Message entity in Home Assistant,
 //      or <base>/show). The agent does not replace it.
-//   3. Quota bar, while the quota changed by at least one bar step in the
+//   4. Quota bar, while the quota changed by at least one bar step in the
 //      last quota.activeMinutes, or while you use the Claude desktop app
 //      (in front, with keyboard or mouse input; see activity/claude-app.mjs)
-//      and for quota.activeMinutes after that. Only a countdown or a message
-//      replaces it; a quota error waits until the bar ends. While the end
+//      and for quota.activeMinutes after that. A countdown, a quota error or a
+//      message replaces it. While the end
 //      moves later, the bar is sent again once each QUOTA_REFRESH_MS with
 //      the new duration. Each change sends the new bar and starts
 //      the time again. Then the clock shows the time by itself, because the
@@ -28,7 +33,7 @@ import { warningFor } from './calendar/countdown.mjs'
 import { quotaUsed, quotaGauges, quotaKey } from './quota/limits.mjs'
 
 export const initialState = Object.freeze({
-  mode: undefined,      // 'calendar' | 'quota' | undefined
+  mode: undefined,      // 'calendar' | 'error' | 'quota' | undefined
   shownText: undefined, // last countdown text sent
   eventKey: undefined,  // event of the countdown on the clock
   calendarAt: undefined, // ms when the countdown started on the clock
@@ -40,27 +45,36 @@ export const initialState = Object.freeze({
   quotaSentUntil: undefined, // ms when the bar on the clock ends by itself
   quotaCleared: false,  // you cleared the bar; no refresh until the next change
   messageOn: false,     // the clock reports a message text
-  errorCode: undefined, // quota error code last shown on the clock
-  errorShownAt: undefined, // ms when it was shown
+  errorCode: undefined, // current quota error code
+  errorShownAt: undefined, // ms when the error was last sent to the clock
 })
 
-// A quota source error (QUOTA_ERRORS in quota/usage-api.mjs) shows on the
-// clock for QUOTA_ERROR_SECONDS when it first appears, and again every
-// QUOTA_ERROR_REPEAT_MS while it lasts. The countdown has priority.
-export const QUOTA_ERROR_SECONDS = 60
-export const QUOTA_ERROR_REPEAT_MS = 30 * 60000
+// A quota source error (QUOTA_ERRORS in quota/usage-api.mjs) stays on the
+// clock (duration 0) while it continues. The countdown has priority.
 export const QUOTA_REFRESH_MS = 60000
 
+export const errorText = (code) => `QUOTA ERR ${code}`
+
+const errorOn = (state) => state.mode === 'error'
+
+// -> { state, actions, shown }; shown is true while the error owns the screen,
+// also while it waits for a message from another program to end.
 const errorStep = (code, nowMs) => ({ state, actions }) =>
   !code
-    ? { state: { ...state, errorCode: undefined, errorShownAt: undefined }, actions, shown: false }
-    : state.errorCode === code && nowMs - state.errorShownAt < QUOTA_ERROR_REPEAT_MS
-      ? { state, actions, shown: false }
-      : {
-          state: { ...state, errorCode: code, errorShownAt: nowMs },
-          actions: [...actions, { type: 'show', text: `QUOTA ERR ${code}`, duration: QUOTA_ERROR_SECONDS }],
-          shown: true,
-        }
+    ? {
+        state: { ...state, mode: errorOn(state) ? undefined : state.mode, errorCode: undefined, errorShownAt: undefined },
+        actions: errorOn(state) ? [...actions, { type: 'clear' }] : actions,
+        shown: false,
+      }
+    : errorOn(state) && state.errorCode === code
+      ? { state, actions, shown: true }
+      : state.messageOn && !errorOn(state)
+        ? { state: { ...state, errorCode: code }, actions, shown: true }
+        : {
+            state: { ...state, mode: 'error', errorCode: code, errorShownAt: nowMs, quotaSentKey: undefined, quotaSentUntil: undefined },
+            actions: [...actions, { type: 'show', text: errorText(code), duration: 0 }],
+            shown: true,
+          }
 
 // Each new countdown text (once a minute) comes in with a transition, to catch the eye.
 const calendarStep = (nowMs, transition) => (state, warning) =>
@@ -138,12 +152,9 @@ export const decide = (before, inputs) => {
   const active = warning && !includes(warning.key, state.dismissed)
   if (active) return calendarStep(inputs.nowMs, inputs.calendar.transition)(state, warning)
   const afterCalendar = endCalendar(state)
-  // A quota error does not replace the gauges; it shows after they end.
-  const gaugesUp = inputs.quota.enabled && activeMsLeft(afterCalendar.state, inputs.quota.activeMinutes, inputs.nowMs) > 0
-  const { shown, ...afterError } = gaugesUp
-    ? { ...afterCalendar, shown: false }
-    : errorStep(inputs.quotaError, inputs.nowMs)(afterCalendar)
-  if (shown) return afterError   // the bar comes back after the error message ends
+  // A quota error replaces the gauges: while it continues, their values are old.
+  const { shown, ...afterError } = errorStep(inputs.quotaError, inputs.nowMs)(afterCalendar)
+  if (shown) return afterError
   return inputs.quota.enabled
     ? quotaStep({ ...inputs.quota, limits: inputs.limits }, inputs.nowMs)(afterError)
     : afterError
@@ -152,10 +163,17 @@ export const decide = (before, inputs) => {
 // The clock reports its message text (<base>/message). The text is empty
 // while the clock shows the time or the bar. A text replaces the bar, so the
 // bar is sent again after the message ends, if the quota is still active.
-export const onMessage = (state, text) =>
-  isEmpty(text)
-    ? { ...state, messageOn: false }
-    : { ...state, messageOn: true, quotaSentKey: undefined }
+// If our error is no longer the text (you cleared it, or another message
+// replaced it), the error is sent again when the clock is free. A report in
+// the first GRACE_MS after we sent the error can be an old one: it does not count.
+const errorGone = (state, text, nowMs) =>
+  errorOn(state) && text !== errorText(state.errorCode) && !(nowMs - state.errorShownAt < GRACE_MS)
+
+export const onMessage = (state, text, nowMs) => ({
+  ...state,
+  ...(isEmpty(text) ? { messageOn: false } : { messageOn: true, quotaSentKey: undefined }),
+  ...(errorGone(state, text, nowMs) ? { mode: undefined } : {}),
+})
 
 // The clock reports its "override" sensor. OFF during our countdown means
 // that you cleared it on the clock or in Home Assistant: dismiss that event.
@@ -183,4 +201,4 @@ export const onOverride = (state, isOn, nowMs) =>
     : state
 
 // After a reconnect, send the current screen again.
-export const onReconnect = (state) => ({ ...state, shownText: undefined, quotaSentKey: undefined })
+export const onReconnect = (state) => ({ ...state, shownText: undefined, quotaSentKey: undefined, mode: errorOn(state) ? undefined : state.mode })
