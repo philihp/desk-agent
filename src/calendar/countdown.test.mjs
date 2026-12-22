@@ -43,7 +43,7 @@ test('nextWarning includes exactly 30 minutes, not 31', () => {
 
 test('warningFor gives a key per occurrence and the text', () => {
   const w = warningFor(30)([event('Standup', 12)], NOW)
-  assert.deepEqual(w, { key: `Standup@${at(12)}`, text: 'STANDUP IN 12M' })
+  assert.deepEqual(w, { key: `Standup@${at(12)}`, startMs: Date.parse(at(12)), text: 'STANDUP IN 12M' })
 })
 
 test('nextWarning keeps only the named calendars; no names keeps all', () => {

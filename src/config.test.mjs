@@ -40,3 +40,10 @@ test('configPath and expandHome', () => {
   assert.equal(expandHome('/h')('~/a'), '/h/a')
   assert.equal(expandHome('/h')('/abs/~x'), '/abs/~x')
 })
+
+test('mumble defaults, and file values over them', () => {
+  assert.deepEqual(resolveConfig({}, {}, '/h').mumble, { enabled: true, port: 47823, lingerSeconds: 1, staleSeconds: 6, showSeconds: 30 })
+  const c = resolveConfig({ mumble: { lingerSeconds: 3 } }, {}, '/h')
+  assert.equal(c.mumble.lingerSeconds, 3)
+  assert.equal(c.mumble.port, 47823)
+})

@@ -53,6 +53,6 @@ export const countdownText = (title, minutes, width = DISPLAY_WIDTH) => {
 export const warningFor = (warnMinutes, calendars = []) => (events, nowMs) => {
   const event = nextWarning(warnMinutes, calendars)(events, nowMs)
   return event
-    ? { key: eventKey(event), text: countdownText(event.title, minutesUntil(startMs(event), nowMs)) }
+    ? { key: eventKey(event), startMs: startMs(event), text: countdownText(event.title, minutesUntil(startMs(event), nowMs)) }
     : undefined
 }

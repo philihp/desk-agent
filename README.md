@@ -3,24 +3,26 @@
 desk-agent is one program that runs on the Mac at login. It does these tasks:
 
 - **Keyboard clock.** It sends the local time to the GMMK Pro every 15 seconds over Raw HID. The keyboard needs the firmware from [gmmk-philihp-keyboard-firmware](https://github.com/philihp/gmmk-philihp-keyboard-firmware). desk-agent replaces the `host/` program in that repo.
-- **Calendar countdown.** When an event in macOS Calendar starts in 30 minutes or less, the S14Clock shows a countdown, for example `STANDUP IN 12M`. The text changes each minute. At the start time, the clock shows its usual content again.
+- **Calendar countdown.** When an event in macOS Calendar starts in 30 minutes or less, the S14Clock shows a countdown, for example `STANDUP IN 12M`. The text changes each minute. Each minute, the countdown shows for 30 seconds. Then the clock shows what it otherwise shows (the time, the quota bar or a quota error) until the next minute. At the start time, the clock shows its usual content again.
 - **Claude quota gauges.** The S14Clock shows the used 5-hour quota and the used weekly quota, each as a number and a bar, like a tachometer (see `MQTT.md` in the s14clock repo). The bars grow as you use Claude. `FU` means that you reached the limit. The box in the middle shows the time left in the 5-hour window. desk-agent sends the window end, and the clock counts down from its own time.
+- **Mumble talkers.** While a user talks in Mumble, the S14Clock shows the name, for example `ASHER ELIAS`. Mumble needs the `deskagent` plugin (branch `philihp` of the Mumble repo in `~/work/mumble`, see `philihp/README.md` there).
 
 ## Rules for the S14Clock display
 
 1. A countdown has priority over a quota error, a message and the quota bar.
-2. A countdown stays on the clock until the event starts. If you push the clock button, or press **Clear** in Home Assistant, desk-agent stops the countdown for that event.
+2. Each new countdown text (one each minute) comes in with the clock's built-in transition and stays for `calendar.showSeconds` (30). Then the clock removes it by itself, and desk-agent sends the quota error or the quota bar again if one applies. With `showSeconds` set to `0`, the countdown stays until the event starts. If you push the clock button, or press **Clear** in Home Assistant, desk-agent snoozes that event for half of the time that remains until it starts. For example, if you dismiss it at 26 minutes before, the countdown comes back at 13 minutes before. Each dismiss halves the time again. You can dismiss only while the countdown text is on the clock.
 3. desk-agent ignores all-day events and events that you declined.
 4. A message has priority over the quota bar. A message is a text from the **Message** entity in Home Assistant or from the `<base>/show` topic. desk-agent does not replace it.
 5. The quota bar has priority over the time. The bar shows:
    - while you use the Claude desktop app, and for 5 minutes after that. "Use" means that the app is in front, and that you used the keyboard or the mouse in the last 2 minutes.
    - for 5 minutes after the quota changes. A change is one step of the bar or more (one segment, 1/126 of a bar), or a change of the number (the whole percent), or a new 5-hour window.
 
-   While you use the app, desk-agent sends the bar again once each minute with the new end time, and asks the usage endpoint each minute (not each 3 minutes). After the 5 minutes, the clock shows the time.
+   While you use the app, desk-agent sends the bar again once each minute with the new end time, and asks the usage endpoint each 2 minutes (not each 3 minutes). After the 5 minutes, the clock shows the time.
 6. If a message ends while the bar is active, the bar shows for the time that remains.
 7. If you push the clock button during the bar, the bar stays off until the next quota change, also while you use the app.
 8. The first quota value after desk-agent starts is not a change. But if you use the app at that time, the bar shows.
-9. A quota error (`QUOTA ERR Q1` to `Q5`, see below) stays on the clock while the error continues. It replaces the quota bar, because the bar then shows old values. If you clear the error, it comes back. A message from another program can replace the error; the error comes back when that message ends. When the error stops, the clock shows the time or the bar again.
+9. A quota error (see **Quota errors on the clock** below) stays on the clock while the error continues. It replaces the quota bar, because the bar then shows old values. If you clear the error, it comes back. A message from another program can replace the error; the error comes back when that message ends. When the error stops, the clock shows the time or the bar again.
+10. The names of the users who talk in Mumble have priority over all other content. The newest talker comes first, and `+` is between the names. The text is upper case ASCII, at most 24 characters. Your own voice does not show. The name stays for `mumble.lingerSeconds` (1) after the last user stops. Then desk-agent sends again what rules 1 to 9 put on the clock, or clears the clock. While a name is on the clock, desk-agent does not send the countdown, the quota error or the bar, and a push of the clock button is not a dismissal. A message from another program that is on the clock when a user starts to talk is replaced and does not come back.
 
 You can change the times in the configuration file.
 
@@ -77,6 +79,14 @@ If the MQTT password is not in the Keychain yet, desk-agent still sends the time
 
 The log is `~/Library/Logs/com.philihp.desk-agent.log`.
 
+Each start writes `start: pid ...`. When desk-agent stops, the log tells why: `exit: got SIGTERM; stopping`, `exit: uncaught exception: ...`, `exit: unhandled rejection: ...` or `exit: code N`. If a start line comes after no exit line, macOS stopped the process with SIGKILL (for example, when memory was low), which a program cannot catch. To see what launchd recorded:
+
+```sh
+launchctl print gui/$(id -u)/com.philihp.desk-agent | grep -E 'last exit|runs'
+```
+
+The watchdog writes `watchdog: event loop blocked (...)` when the program did not run for 10 seconds or more, and `watchdog: the Mac probably slept (...)` when only the wall clock moved. It writes `watchdog: a tick has run for N s and has not ended` when one update of the clock runs for 60 seconds or more (for example, a request or a child process that does not end).
+
 ## How the quota gets to the clock
 
 desk-agent has two sources for the quota. Both write `~/.local/state/desk-agent/limits.json`, and desk-agent reads that file.
@@ -93,7 +103,7 @@ Rules:
 
 ## Quota errors on the clock
 
-When desk-agent uses the usage endpoint and the endpoint fails, the clock shows `QUOTA ERR` and a code, for example `QUOTA ERR Q4`. The message stays on the clock until the error stops. The countdown for an event has priority; after the countdown, the error comes back.
+When desk-agent uses the usage endpoint and the endpoint fails, the clock shows what is wrong, for example `CLAUDE TOKEN EXPIRED`. The table below gives the text on the clock, and the code that the log shows. The message stays on the clock until the error stops. The countdown for an event has priority; after the countdown, the error comes back.
 
 The log has the details:
 
@@ -101,13 +111,14 @@ The log has the details:
 grep 'quota:' ~/Library/Logs/com.philihp.desk-agent.log | tail -5
 ```
 
-| Code | Problem | What to do |
-|---|---|---|
-| `Q1` | There is no Claude Code token in the Keychain, or desk-agent cannot read it. | 1. Do this command: `security find-generic-password -s "Claude Code-credentials"`. If it finds no item, start `claude` in a terminal and sign in with `/login`. 2. If you clicked **Deny** when macOS asked about the Keychain, open **Keychain Access**, find `Claude Code-credentials`, open **Access Control**, and add `/usr/bin/security`. Or delete the item and sign in to Claude Code again. |
-| `Q2` | The Claude Code token expired. | desk-agent renews it by itself (see **Token renewal** below). It runs Claude Code one time, at most one time in 6 hours. If the error continues, use Claude Code one time (in the desktop app or in a terminal). Claude Code gets a new token. desk-agent tries again in 3 minutes or less. |
-| `Q3` | The endpoint refused the token (HTTP 401 or 403). | Sign in again: start `claude` in a terminal and do `/login`. If the error continues after you sign in, Anthropic possibly changed the endpoint. Then do the steps for `Q4`. |
-| `Q4` | The endpoint changed or is gone (another HTTP error, or an answer without `five_hour` and `seven_day`). | The log shows the HTTP status. Look for news about `api/oauth/usage` (for example, in the issues of open-source Claude Code status line tools). Then update `src/quota/usage-api.mjs`. Until then, you can turn the endpoint off: set `"usageApi": { "enabled": false }` in `quota` in the configuration file, and restart desk-agent. Then the quota comes only from the terminal status line, and the error stops. |
-| `Q5` | desk-agent cannot connect to the endpoint. | Make sure that the Mac is online. If you use a firewall or a VPN that controls apps (for example, Little Snitch), let `node` connect to `api.anthropic.com`. |
+| Code | Clock | Problem | What to do |
+|---|---|---|---|
+| `Q1` | `CANT READ CLAUDE TOKEN` | There is no Claude Code token in the Keychain, or desk-agent cannot read it. | 1. Do this command: `security find-generic-password -s "Claude Code-credentials"`. If it finds no item, start `claude` in a terminal and sign in with `/login`. 2. If you clicked **Deny** when macOS asked about the Keychain, open **Keychain Access**, find `Claude Code-credentials`, open **Access Control**, and add `/usr/bin/security`. Or delete the item and sign in to Claude Code again. |
+| `Q2` | `CLAUDE TOKEN EXPIRED` | The Claude Code token expired. | desk-agent renews it by itself (see **Token renewal** below). It runs Claude Code one time, at most one time in 6 hours. If the error continues, use Claude Code one time (in the desktop app or in a terminal). Claude Code gets a new token. desk-agent tries again in 3 minutes or less. |
+| `Q3` | `CLAUDE TOKEN REJECTED` | The endpoint refused the token (HTTP 401 or 403). | Sign in again: start `claude` in a terminal and do `/login`. If the error continues after you sign in, Anthropic possibly changed the endpoint. Then do the steps for `Q4`. |
+| `Q4` | `USAGE API ERROR 502` (with the HTTP status), or `USAGE API BAD REPLY` | The endpoint changed or is gone (another HTTP error, or an answer without `five_hour` and `seven_day`). | The log shows the HTTP status. Look for news about `api/oauth/usage` (for example, in the issues of open-source Claude Code status line tools). Then update `src/quota/usage-api.mjs`. Until then, you can turn the endpoint off: set `"usageApi": { "enabled": false }` in `quota` in the configuration file, and restart desk-agent. Then the quota comes only from the terminal status line, and the error stops. |
+| `Q5` | `CANT REACH USAGE API` | desk-agent cannot connect to the endpoint. | Make sure that the Mac is online. If you use a firewall or a VPN that controls apps (for example, Little Snitch), let `node` connect to `api.anthropic.com`. |
+| `Q6` | `USAGE API RATE LIMITED` | The endpoint answered HTTP 429: desk-agent asks too often. desk-agent waits as long as the `Retry-After` header says, or else 2 minutes, then 4, 8 and at most 15 minutes. The clock shows this error only when the gauges are more than 15 minutes old. | Nothing. The error stops when the endpoint answers again. If it continues for hours, set a larger `quota.usageApi.everySeconds` and `activeEverySeconds` in the configuration file. |
 
 When the source works again, the error stops. When the status line writes new data, the error also stops, because desk-agent then does not use the endpoint.
 
@@ -163,9 +174,17 @@ grep 'renew:' ~/Library/Logs/com.philihp.desk-agent.log | tail -5
 | `calendar.enabled` | `true` | Countdown on or off |
 | `calendar.warnMinutes` | `30` | Start the countdown this many minutes before an event |
 | `calendar.transition` | `flash` | Transition for each new countdown text: `none`, `shutter`, `shift`, `drip`, `flip`, `flash` or `spin` |
+| `calendar.showSeconds` | `30` | Each minute, the countdown shows for this many seconds; then the clock shows what it otherwise shows. `0` keeps the countdown on the clock until the event starts |
+| `watchdog.stallSeconds` | `10` | Log when the program did not run for this many seconds |
+| `watchdog.tickSeconds` | `60` | Log when one update runs this many seconds |
 | `calendar.pollSeconds` | `60` | Time between reads of the events file |
 | `calendar.calendars` | `[]` | Calendar names to use. Empty = all calendars. `~/.local/bin/desk-agent-calendar --list-calendars` prints the names. |
 | `calendar.eventsFile` | `~/.local/state/desk-agent/events.json` | File that DeskAgentCalendar writes |
+| `mumble.enabled` | `true` | Names of the Mumble talkers on or off |
+| `mumble.port` | `47823` | UDP port on `127.0.0.1` for the `deskagent` plugin of Mumble. The plugin uses the same number (or `DESKAGENT_MUMBLE_PORT`). |
+| `mumble.lingerSeconds` | `1` | The name stays this long after the last user stops |
+| `mumble.staleSeconds` | `6` | Without data from Mumble for this long, the names are dropped (the plugin sends each 2 seconds during a talk) |
+| `mumble.showSeconds` | `30` | The clock removes a name by itself after this time. desk-agent sends the name again before that, so this is only for when desk-agent stops. |
 
 The environment variables `DESK_AGENT_MQTT_URL`, `DESK_AGENT_MQTT_USER`, `DESK_AGENT_MQTT_PASS`, `DESK_AGENT_S14_TOPIC` and `DESK_AGENT_CONFIG` replace the file values.
 
@@ -197,6 +216,7 @@ node bin/desk-agent.mjs send clear
 | `src/s14clock/` | MQTT messages (pure) and the client |
 | `src/keyboard/` | Raw HID time report (pure) and the sync |
 | `src/activity/` | Is the Claude desktop app in use (`lsappinfo`, `ioreg`) |
+| `src/mumble/` | Names of the Mumble talkers: clock text (pure) and the UDP listener |
 | `src/send/` | `desk-agent send`: command line to one action (pure) |
 | `calendar/` | DeskAgentCalendar: Swift EventKit agent app, its Info.plist and `build.sh` |
 | `launchd/install.sh` | LaunchAgent installer |
