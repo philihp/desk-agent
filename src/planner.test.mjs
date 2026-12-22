@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { decide, initialState, onMessage, onOverride, onReconnect, GRACE_MS, QUOTA_REFRESH_MS } from './planner.mjs'
+import { decide, initialState, onMessage, onOverride, onReconnect, onTalkers, snoozeUntil, GRACE_MS, QUOTA_REFRESH_MS } from './planner.mjs'
 
 const NOW = Date.parse('2026-12-07T12:00:00Z')
 const MIN = 60000
@@ -186,35 +186,90 @@ test('each countdown text comes with the configured transition', () => {
   assert.deepEqual(log[1], [{ type: 'show', text: 'STANDUP IN 11M', duration: 0, transition: 'flash' }])
 })
 
-test('a quota error shows once, again after 30 minutes, and the countdown wins over it', () => {
+const err = (text) => ({ type: 'show', text, duration: 0 })
+
+test('a quota error stays on the clock while it continues', () => {
   const quota = { enabled: false }
-  const first = decide(initialState, inputs({ quota, quotaError: 'Q4' }))
-  assert.deepEqual(first.actions, [{ type: 'show', text: 'QUOTA ERR Q4', duration: 60 }])
-  assert.deepEqual(decide(first.state, inputs({ quota, quotaError: 'Q4', nowMs: NOW + 10 * MIN })).actions, [])
-  assert.deepEqual(decide(first.state, inputs({ quota, quotaError: 'Q4', nowMs: NOW + 30 * MIN })).actions, [{ type: 'show', text: 'QUOTA ERR Q4', duration: 60 }])
-  // a new code shows at once
-  assert.deepEqual(decide(first.state, inputs({ quota, quotaError: 'Q2', nowMs: NOW + MIN })).actions, [{ type: 'show', text: 'QUOTA ERR Q2', duration: 60 }])
-  // the countdown has priority
-  const countdown = decide(initialState, inputs({ quota, quotaError: 'Q4', events: [standup(NOW + 5 * MIN)] }))
-  assert.equal(countdown.actions[0].text, 'STANDUP IN 5M')
+  const { log } = run([
+    inputs({ quota, quotaError: 'Q2' }),
+    inputs({ quota, quotaError: 'Q2', nowMs: NOW + 10 * MIN }),
+    inputs({ quota, quotaError: 'Q2', nowMs: NOW + 90 * MIN }),
+  ])
+  assert.deepEqual(log, [[err('Q2')], [], []])
 })
 
-test('when the error goes away, it can show again later', () => {
+test('a new error code replaces the old one at once', () => {
   const quota = { enabled: false }
-  const first = decide(initialState, inputs({ quota, quotaError: 'Q4' }))
-  const cleared = decide(first.state, inputs({ quota, nowMs: NOW + MIN }))
-  assert.equal(cleared.state.errorCode, undefined)
-  assert.equal(decide(cleared.state, inputs({ quota, quotaError: 'Q4', nowMs: NOW + 2 * MIN })).actions.length, 1)
+  const { log } = run([inputs({ quota, quotaError: 'Q2' }), inputs({ quota, quotaError: 'Q3', nowMs: NOW + MIN })])
+  assert.deepEqual(log[1], [err('Q3')])
 })
 
-test('a quota error waits while the gauges show, then shows', () => {
+test('when the error stops, the clock is cleared, and a new error shows again', () => {
+  const quota = { enabled: false }
+  const { log, state } = run([inputs({ quota, quotaError: 'Q4' }), inputs({ quota, nowMs: NOW + MIN })])
+  assert.deepEqual(log[1], [{ type: 'clear' }])
+  assert.equal(state.errorText, undefined)
+  assert.equal(state.mode, undefined)
+  assert.deepEqual(decide(state, inputs({ quota, quotaError: 'Q4', nowMs: NOW + 2 * MIN })).actions, [err('Q4')])
+})
+
+test('the countdown has priority; after it, the error comes back', () => {
+  const events = [standup(NOW + 5 * MIN)]
+  const { log } = run([
+    inputs({ quotaError: 'Q2' }),
+    inputs({ quotaError: 'Q2', events, nowMs: NOW + MIN }),
+    inputs({ quotaError: 'Q2', events, nowMs: NOW + 5 * MIN }),
+  ])
+  assert.deepEqual(log[0], [err('Q2')])
+  assert.equal(log[1][0].text, 'STANDUP IN 4M')
+  assert.deepEqual(log[2], [{ type: 'clear' }, err('Q2')])
+})
+
+test('a quota error replaces the gauges, and the gauges do not come while it continues', () => {
   const start = decide(initialState, inputs())
   const bar = decide(start.state, inputs({ nowMs: NOW + MIN, limits: used(60) }))
   assert.equal(bar.actions[0].type, 'quota')
-  const during = decide(bar.state, inputs({ nowMs: NOW + 2 * MIN, limits: used(60), quotaError: 'Q5' }))
-  assert.deepEqual(during.actions, [])
-  const after = decide(during.state, inputs({ nowMs: NOW + 7 * MIN, limits: used(60), quotaError: 'Q5' }))
-  assert.deepEqual(after.actions, [{ type: 'show', text: 'QUOTA ERR Q5', duration: 60 }])
+  const { log } = run([
+    inputs({ nowMs: NOW + 2 * MIN, limits: used(60), quotaError: 'Q5' }),
+    inputs({ nowMs: NOW + 3 * MIN, limits: used(70), quotaError: 'Q5', claudeActive: true }),
+  ], bar.state)
+  assert.deepEqual(log, [[err('Q5')], []])
+})
+
+test('when the error stops while the app is in use, the gauges come back', () => {
+  const { log } = run([
+    inputs({ claudeActive: true, quotaError: 'Q2' }),
+    inputs({ claudeActive: true, nowMs: NOW + MIN }),
+  ])
+  assert.deepEqual(log[0], [err('Q2')])
+  assert.deepEqual(log[1], [{ type: 'clear' }, { type: 'quota', fiveHour: 50, weekly: 25, duration: 300 }])
+})
+
+test('if you clear the error, it comes back', () => {
+  const first = decide(initialState, inputs({ quotaError: 'Q2' }))
+  const echoed = onMessage(first.state, 'Q2', NOW + 1000)
+  assert.deepEqual(decide(echoed, inputs({ quotaError: 'Q2', nowMs: NOW + MIN })).actions, [])
+  const cleared = onMessage(echoed, '', NOW + 2 * MIN)
+  assert.deepEqual(decide(cleared, inputs({ quotaError: 'Q2', nowMs: NOW + 2 * MIN + 5000 })).actions, [err('Q2')])
+})
+
+test('an old empty report just after the error is sent does not count', () => {
+  const first = decide(initialState, inputs({ quotaError: 'Q2' }))
+  const stale = onMessage(first.state, '', NOW + 1000)
+  assert.deepEqual(decide(stale, inputs({ quotaError: 'Q2', nowMs: NOW + 5000 })).actions, [])
+})
+
+test('a message from another program is not replaced; the error comes back after it', () => {
+  const first = decide(initialState, inputs({ quotaError: 'Q2' }))
+  const other = onMessage(first.state, 'HELLO', NOW + MIN)
+  assert.deepEqual(decide(other, inputs({ quotaError: 'Q2', nowMs: NOW + 2 * MIN })).actions, [])
+  const ended = onMessage(other, '', NOW + 3 * MIN)
+  assert.deepEqual(decide(ended, inputs({ quotaError: 'Q2', nowMs: NOW + 3 * MIN })).actions, [err('Q2')])
+})
+
+test('after a reconnect, the error is sent again', () => {
+  const first = decide(initialState, inputs({ quotaError: 'Q2' }))
+  assert.deepEqual(decide(onReconnect(first.state), inputs({ quotaError: 'Q2', nowMs: NOW + MIN })).actions, [err('Q2')])
 })
 
 test('while the Claude app is in use, the gauges show, also for the first value after a start', () => {
@@ -262,4 +317,199 @@ test('a bar that you clear stays off while you use the app, until the quota chan
 test('the natural end of the bar is not a clear', () => {
   const { state } = run([inputs({ claudeActive: true })])
   assert.equal(onOverride(state, false, NOW + 5 * MIN).quotaCleared, false)
+})
+
+// The countdown alternates: each minute the new text shows for showSeconds,
+// then the clock shows the time, the bar or the error for the rest of the minute.
+const alternate = { enabled: true, warnMinutes: 30, transition: 'flash', showSeconds: 30 }
+
+test('each countdown text is sent with duration showSeconds; the same text is not sent again', () => {
+  const events = [standup(NOW + 12 * MIN)]
+  const { log } = run([
+    inputs({ events, calendar: alternate, quota: { enabled: false } }),
+    inputs({ events, calendar: alternate, quota: { enabled: false }, nowMs: NOW + 20000 }),
+    inputs({ events, calendar: alternate, quota: { enabled: false }, nowMs: NOW + 40000 }),
+    inputs({ events, calendar: alternate, quota: { enabled: false }, nowMs: NOW + MIN }),
+  ])
+  assert.deepEqual(log[0], [{ type: 'show', text: 'STANDUP IN 12M', duration: 30, transition: 'flash' }])
+  assert.deepEqual(log[1], [])
+  assert.deepEqual(log[2], [])
+  assert.deepEqual(log[3], [{ type: 'show', text: 'STANDUP IN 11M', duration: 30, transition: 'flash' }])
+})
+
+test('after showSeconds the quota error comes back until the next countdown text', () => {
+  const events = [standup(NOW + 12 * MIN)]
+  const step = (nowMs) => inputs({ events, calendar: alternate, quotaError: 'Q2', nowMs })
+  const { log } = run([step(NOW), step(NOW + 20000), step(NOW + 30000), step(NOW + 40000), step(NOW + MIN)])
+  assert.equal(log[0][0].text, 'STANDUP IN 12M')
+  assert.deepEqual(log[1], [])
+  assert.deepEqual(log[2], [err('Q2')])
+  assert.deepEqual(log[3], [])
+  assert.equal(log[4][0].text, 'STANDUP IN 11M')
+})
+
+test('after showSeconds the bar comes back for the time that remains', () => {
+  const events = [standup(NOW + 12 * MIN)]
+  const step = (nowMs, claudeActive = true) => inputs({ events, calendar: alternate, claudeActive, nowMs })
+  const { log } = run([step(NOW), step(NOW + 30000), step(NOW + 45000), step(NOW + MIN)])
+  assert.equal(log[0][0].text, 'STANDUP IN 12M')
+  assert.deepEqual(log[1], [{ type: 'quota', fiveHour: 50, weekly: 25, duration: 300 }])
+  assert.deepEqual(log[2], [])
+  assert.equal(log[3][0].text, 'STANDUP IN 11M')
+})
+
+test('the natural end of the countdown text does not dismiss the event', () => {
+  const events = [standup(NOW + 12 * MIN)]
+  const first = decide(initialState, inputs({ events, calendar: alternate }))
+  assert.equal(onOverride(first.state, false, NOW + 30000), first.state)
+  assert.equal(onOverride(first.state, false, NOW + 26000), first.state)
+  const dismissed = onOverride(first.state, false, NOW + 10000)
+  assert.equal(dismissed.dismissed.length, 1)
+})
+
+test('the clock reports our own countdown text: that is not a message from another program', () => {
+  const events = [standup(NOW + 12 * MIN)]
+  const first = decide(initialState, inputs({ events, calendar: alternate }))
+  assert.equal(onMessage(first.state, 'STANDUP IN 12M', NOW + 1000).messageOn, false)
+  assert.equal(onMessage(first.state, 'HELLO', NOW + 1000).messageOn, true)
+})
+
+test('at the start time, no clear when the countdown text is already off the clock', () => {
+  const start = NOW + MIN
+  const events = [standup(start)]
+  const step = (nowMs) => inputs({ events, calendar: alternate, quota: { enabled: false }, nowMs })
+  const { log, state } = run([step(NOW), step(NOW + 40000), step(start)])
+  assert.deepEqual(log[2], [])
+  assert.equal(state.eventKey, undefined)
+})
+
+test('at the start time, a clear while the countdown text is still on the clock', () => {
+  const start = NOW + 20000
+  const events = [standup(start)]
+  const step = (nowMs) => inputs({ events, calendar: alternate, quota: { enabled: false }, nowMs })
+  const { log } = run([step(NOW), step(start)])
+  assert.deepEqual(log[1], [{ type: 'clear' }])
+})
+
+test('a dismiss snoozes the event for half of the time that remains', () => {
+  assert.equal(snoozeUntil(NOW + 26 * MIN, NOW), NOW + 13 * MIN)
+  assert.equal(snoozeUntil(NOW, NOW + MIN), NOW + MIN)
+})
+
+test('dismissed at 26 minutes before, the countdown comes back at 13 minutes before', () => {
+  const start = NOW + 30 * MIN
+  const events = [standup(start)]
+  const off = { quota: { enabled: false } }
+  const first = decide(initialState, inputs({ ...off, events }))
+  assert.equal(first.actions[0].text, 'STANDUP IN 30M')
+  const at26 = decide(first.state, inputs({ ...off, events, nowMs: start - 26 * MIN }))
+  assert.equal(at26.actions[0].text, 'STANDUP IN 26M')
+  const dismissed = onOverride(at26.state, false, start - 26 * MIN + GRACE_MS)
+  assert.deepEqual(decide(dismissed, inputs({ ...off, events, nowMs: start - 14 * MIN })).actions, [])
+  // The button press is GRACE_MS after the text came, so 26 m - 5 s: back 2.5 s after 13 m.
+  const back = decide(dismissed, inputs({ ...off, events, nowMs: start - 13 * MIN + GRACE_MS / 2 }))
+  assert.equal(back.actions[0].text, 'STANDUP IN 13M')
+  // A second dismiss halves the time again: back at 6.5 minutes before.
+  const snoozedAt = start - 13 * MIN + GRACE_MS / 2 + GRACE_MS
+  const again = onOverride(back.state, false, snoozedAt)
+  assert.equal(again.dismissed.at(-1).untilMs, snoozedAt + (start - snoozedAt) / 2)
+})
+
+// ---- Mumble talkers ----
+
+const SEC = 1000
+const mumble = { enabled: true, lingerSeconds: 1, staleSeconds: 6, showSeconds: 30 }
+const talk = (over = {}) => inputs({ mumble, ...over })
+const nameShown = (text) => ({ type: 'show', text, duration: 30, transition: 'none' })
+
+test('talkers: the name shows immediately, without a transition', () => {
+  const heard = onTalkers(initialState, ['Asher Elias'], NOW)
+  const { state, actions } = decide(heard, talk())
+  assert.deepEqual(actions, [nameShown('ASHER ELIAS')])
+  assert.equal(state.talkText, 'ASHER ELIAS')
+})
+
+test('talkers: the same names are not sent again; a new talker comes first', () => {
+  const first = decide(onTalkers(initialState, ['Asher Elias'], NOW), talk())
+  const same = decide(onTalkers(first.state, ['Asher Elias'], NOW + 2 * SEC), talk({ nowMs: NOW + 2 * SEC }))
+  assert.deepEqual(same.actions, [])
+  const two = decide(onTalkers(same.state, ['Bob', 'Asher Elias'], NOW + 3 * SEC), talk({ nowMs: NOW + 3 * SEC }))
+  assert.deepEqual(two.actions, [nameShown('BOB + ASHER ELIAS')])
+})
+
+test('talkers: the name stays for lingerSeconds, then the clock is cleared', () => {
+  const on = decide(onTalkers(initialState, ['Bob'], NOW), talk())
+  const quiet = onTalkers(on.state, [], NOW + 5 * SEC)
+  const soon = decide(quiet, talk({ nowMs: NOW + 5 * SEC + 500 }))
+  assert.deepEqual(soon.actions, [])
+  const later = decide(soon.state, talk({ nowMs: NOW + 6 * SEC + 20 }))
+  assert.deepEqual(later.actions, [{ type: 'clear' }])
+  assert.equal(later.state.talkText, undefined)
+  assert.deepEqual(decide(later.state, talk({ nowMs: NOW + 7 * SEC })).actions, [])
+})
+
+test('talkers: a talker who starts in the linger time replaces the name, with no clear', () => {
+  const on = decide(onTalkers(initialState, ['Bob'], NOW), talk())
+  const quiet = decide(onTalkers(on.state, [], NOW + SEC), talk({ nowMs: NOW + SEC }))
+  const next = decide(onTalkers(quiet.state, ['Carol'], NOW + SEC + 400), talk({ nowMs: NOW + SEC + 400 }))
+  assert.deepEqual(next.actions, [nameShown('CAROL')])
+})
+
+test('talkers: the bar is not sent during a name, and comes back after it', () => {
+  const bar = run([talk(), talk({ nowMs: NOW + MIN, limits: used(60) })])
+  assert.equal(bar.log[1][0].type, 'quota')
+  const on = decide(onTalkers(bar.state, ['Bob'], NOW + MIN + SEC), talk({ nowMs: NOW + MIN + SEC, limits: used(60) }))
+  assert.deepEqual(on.actions, [nameShown('BOB')])
+  const change = decide(on.state, talk({ nowMs: NOW + MIN + 5 * SEC, limits: used(70) }))
+  assert.deepEqual(change.actions, [])
+  const quiet = onTalkers(change.state, [], NOW + MIN + 6 * SEC)
+  const after = decide(quiet, talk({ nowMs: NOW + MIN + 8 * SEC, limits: used(70) }))
+  assert.equal(after.actions.length, 1)
+  assert.equal(after.actions[0].type, 'quota')
+  assert.equal(after.actions[0].fiveHour, 70)
+})
+
+test('talkers: the reports of the clock during a name are not a message and not a dismissal', () => {
+  const bar = run([talk(), talk({ nowMs: NOW + MIN, limits: used(60) })])
+  const on = decide(onTalkers(bar.state, ['Bob'], NOW + MIN + SEC), talk({ nowMs: NOW + MIN + SEC, limits: used(60) }))
+  const reported = onOverride(onMessage(on.state, 'BOB', NOW + MIN + 2 * SEC), false, NOW + MIN + 2 * SEC)
+  assert.equal(reported.messageOn, false)
+  assert.equal(reported.quotaCleared, false)
+})
+
+test('talkers: without a datagram for staleSeconds, the names are dropped', () => {
+  const on = decide(onTalkers(initialState, ['Bob'], NOW), talk())
+  assert.deepEqual(decide(on.state, talk({ nowMs: NOW + 5 * SEC })).actions, [])
+  assert.deepEqual(decide(on.state, talk({ nowMs: NOW + 7 * SEC })).actions, [{ type: 'clear' }])
+})
+
+test('talkers: a long talk sends the name again before the clock removes it', () => {
+  const on = decide(onTalkers(initialState, ['Bob'], NOW), talk())
+  const beat = (ms) => onTalkers(on.state, ['Bob'], NOW + ms)
+  assert.deepEqual(decide(beat(18 * SEC), talk({ nowMs: NOW + 18 * SEC })).actions, [])
+  assert.deepEqual(decide(beat(20 * SEC), talk({ nowMs: NOW + 20 * SEC })).actions, [nameShown('BOB')])
+})
+
+test('talkers: the countdown comes back for the time that remains, without a transition', () => {
+  const start = NOW + 10 * MIN
+  const calendar = { enabled: true, warnMinutes: 30, showSeconds: 30, transition: 'flash' }
+  const countdown = decide(initialState, talk({ events: [standup(start)], calendar }))
+  assert.equal(countdown.actions[0].transition, 'flash')
+  const on = decide(onTalkers(countdown.state, ['Bob'], NOW + 2 * SEC), talk({ nowMs: NOW + 2 * SEC, events: [standup(start)], calendar }))
+  assert.deepEqual(on.actions, [nameShown('BOB')])
+  const quiet = onTalkers(on.state, [], NOW + 4 * SEC)
+  const after = decide(quiet, talk({ nowMs: NOW + 6 * SEC, events: [standup(start)], calendar }))
+  assert.deepEqual(after.actions, [{ type: 'show', text: countdown.actions[0].text, duration: 24 }])
+})
+
+test('talkers: off in the config, or no config: no name', () => {
+  const heard = onTalkers(initialState, ['Bob'], NOW)
+  assert.deepEqual(decide(heard, inputs()).actions, [])
+  assert.deepEqual(decide(heard, talk({ mumble: { ...mumble, enabled: false } })).actions, [])
+})
+
+test('talkers: after a reconnect, the name is sent again', () => {
+  const on = decide(onTalkers(initialState, ['Bob'], NOW), talk())
+  const again = decide(onReconnect(on.state), talk({ nowMs: NOW + SEC }))
+  assert.deepEqual(again.actions, [nameShown('BOB')])
 })
